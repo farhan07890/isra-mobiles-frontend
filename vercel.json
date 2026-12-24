@@ -1,0 +1,22 @@
+{
+  "framework": "vite",
+  "buildCommand": "npm run build",
+  "outputDirectory": "dist",
+  "rewrites": [
+    { "source": "/products/:path*", "destination": "/product.html" },
+    { "source": "/my-orders/:path*", "destination": "/my-orders.html" },
+    { "source": "/my-orders", "destination": "/my-orders.html" },
+    { "source": "/cart", "destination": "/cart.html" },
+    { "source": "/cart/", "destination": "/cart.html" },
+    { "source": "/checkout", "destination": "/checkout.html" },
+    { "source": "/checkout/", "destination": "/checkout.html" },
+    { "source": "/order-confirmation", "destination": "/order-confirmation.html" },
+    { "source": "/order-confirmation/", "destination": "/order-confirmation.html" },
+    { "source": "/login", "destination": "/login.html" },
+    { "source": "/login/", "destination": "/login.html" },
+    { "source": "/account", "destination": "/account.html" },
+    { "source": "/account/", "destination": "/account.html" },
+    { "source": "/notifications", "destination": "/notifications.html" },
+    { "source": "/notifications/", "destination": "/notifications.html" }
+  ]
+}
