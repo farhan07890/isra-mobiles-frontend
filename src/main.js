@@ -121,12 +121,20 @@ function buildShellHtml() {
         aria-pressed="false"
       >
         <div class="category-tile-top">
+          <span class="category-tile-icon-wrap" aria-hidden="true">
+            ${renderIconSvg(vertical.icon, { size: 19 })}
+          </span>
           <span class="category-tile-num">${vertical.num}</span>
-          ${renderIconSvg(vertical.icon, { size: 20 })}
         </div>
-        <div>
+
+        <div class="category-tile-body">
           <div class="category-tile-title">${vertical.title}</div>
           <p class="category-tile-desc">${vertical.description}</p>
+        </div>
+
+        <div class="category-tile-foot">
+          <span class="category-tile-count" data-vertical-count="${vertical.id}">Browse category</span>
+          ${renderIconSvg('arrowUpRight', { size: 14 })}
         </div>
       </button>
     `
@@ -244,14 +252,14 @@ function buildShellHtml() {
       </section>
 
       <section id="categories" class="category-index-section" aria-labelledby="categoriesHeading">
-        <div class="category-index-container section" style="padding-bottom: 56px; padding-top: 56px;">
+        <div class="category-index-container section" style="padding-bottom: 52px; padding-top: 52px;">
           <div class="section-heading">
             <div>
-              <p class="eyebrow">Hardware Divisions</p>
-              <h2 id="categoriesHeading">Five Specialized <span>Verticals.</span></h2>
+              <p class="eyebrow">Browse By Department</p>
+              <h2 id="categoriesHeading">Shop by <span>Category.</span></h2>
             </div>
             <p class="section-heading-copy">
-              Select a division below to focus the live store catalogue or jump directly to service support.
+              Choose a category below to filter our live catalogue directly or explore repair components.
             </p>
           </div>
 
@@ -850,6 +858,18 @@ async function fetchCatalogueProducts() {
 
     catalogueState.allProducts = products
     catalogueState.loaded = true
+
+    STOREFRONT_VERTICALS.forEach((vertical) => {
+      const countEl = document.querySelector(`[data-vertical-count="${vertical.id}"]`)
+      if (!countEl) return
+      const matchingCount = filterAndSortProducts(products, {
+        categoryKey: vertical.id,
+      }).length
+      countEl.textContent =
+        matchingCount > 0
+          ? `${matchingCount} ${matchingCount === 1 ? 'listing' : 'listings'}`
+          : 'Browse category'
+    })
 
     updateHeroShowcaseFromProducts(products)
     syncCategoryControlsUI()

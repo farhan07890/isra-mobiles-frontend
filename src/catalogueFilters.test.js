@@ -149,7 +149,7 @@ test('filterAndSortProducts supports search, stock toggle, and sorting', () => {
   assert.equal(tabs[0].key, 'all')
   assert.equal(tabs[0].count, 3)
   assert.equal(getCategoryFilterLabel('cat:laptops', tabs), 'Laptops')
-  assert.equal(getCategoryFilterLabel('refurbished', tabs), 'Refurbished phones')
+  assert.equal(getCategoryFilterLabel('refurbished', tabs), 'Refurbished Phones')
 
   const searchMatches = filterAndSortProducts(SAMPLE_PRODUCTS, { query: 'S22-REF-128' })
   assert.deepEqual(
