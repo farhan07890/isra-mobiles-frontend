@@ -216,15 +216,19 @@ function buildShellHtml() {
             </div>
           </div>
 
-          <div class="hero-showcase" id="heroShowcaseCard">
+          <div class="hero-showcase" id="heroShowcaseCard" aria-roledescription="carousel" aria-label="Featured hardware showcase">
             <div class="hero-showcase-media">
               <span class="hero-showcase-plate" id="heroShowcasePlate">Studio Hardware</span>
-              <img
-                id="heroShowcaseImage"
-                src="${heroStudioImage}"
-                alt="ISRA MOBILES flagship smartphone studio hardware"
-                loading="eager"
-              />
+              <span class="hero-showcase-counter" id="heroShowcaseCounter" hidden>01 / 01</span>
+              <a href="#catalogue" class="hero-showcase-media-link" id="heroShowcaseMediaLink" aria-label="Inspect featured product">
+                <img
+                  id="heroShowcaseImage"
+                  src="${heroStudioImage}"
+                  alt="ISRA MOBILES flagship smartphone studio hardware"
+                  loading="eager"
+                />
+              </a>
+              <div class="hero-showcase-segments" id="heroShowcaseSegments" aria-label="Featured products selector" hidden></div>
             </div>
             <div class="hero-showcase-caption" id="heroShowcaseCaption">
               <div>
@@ -369,52 +373,176 @@ function buildShellHtml() {
   `
 }
 
+let heroShowcaseTimerId = null
+let heroShowcaseSwitchTimeoutId = null
+
 function updateHeroShowcaseFromProducts(products) {
+  if (heroShowcaseTimerId) {
+    clearInterval(heroShowcaseTimerId)
+    heroShowcaseTimerId = null
+  }
+  if (heroShowcaseSwitchTimeoutId) {
+    clearTimeout(heroShowcaseSwitchTimeoutId)
+    heroShowcaseSwitchTimeoutId = null
+  }
+
   if (!Array.isArray(products) || products.length === 0) {
     return
   }
 
-  const featured =
-    products.find((product) => getProductStockSummary(product).inStock && getPrimaryProductImage(product, API_ORIGIN)) ||
-    products.find((product) => getPrimaryProductImage(product, API_ORIGIN)) ||
-    products[0]
+  // Show all listed products in rotation, prioritizing in-stock items first cleanly
+  const slides = [...products].sort((a, b) => {
+    const aInStock = getProductStockSummary(a).inStock ? 1 : 0
+    const bInStock = getProductStockSummary(b).inStock ? 1 : 0
+    if (bInStock !== aInStock) {
+      return bInStock - aInStock
+    }
+    const aHasImg = getPrimaryProductImage(a, API_ORIGIN) ? 1 : 0
+    const bHasImg = getPrimaryProductImage(b, API_ORIGIN) ? 1 : 0
+    return bHasImg - aHasImg
+  })
 
-  if (!featured) {
-    return
-  }
-
+  const cardEl = document.getElementById('heroShowcaseCard')
   const imageEl = document.getElementById('heroShowcaseImage')
+  const mediaLinkEl = document.getElementById('heroShowcaseMediaLink')
   const plateEl = document.getElementById('heroShowcasePlate')
+  const counterEl = document.getElementById('heroShowcaseCounter')
+  const segmentsEl = document.getElementById('heroShowcaseSegments')
+  const captionEl = document.getElementById('heroShowcaseCaption')
   const titleEl = document.getElementById('heroShowcaseTitle')
   const metaEl = document.getElementById('heroShowcaseMeta')
   const linkEl = document.getElementById('heroShowcaseLink')
 
-  const primaryImage = getPrimaryProductImage(featured, API_ORIGIN)
-  const pricing = getProductDisplayPricing(featured)
-  const stockSummary = getProductStockSummary(featured)
+  let activeIndex = 0
 
-  if (imageEl && primaryImage?.url) {
-    imageEl.src = primaryImage.url
-    imageEl.alt = primaryImage.alt || featured.name
+  const applySlideContent = (product) => {
+    const primaryImage = getPrimaryProductImage(product, API_ORIGIN)
+    const pricing = getProductDisplayPricing(product)
+    const stockSummary = getProductStockSummary(product)
+    const productHref = product.slug
+      ? `/products/${encodeURIComponent(product.slug)}/`
+      : '#catalogue'
+
+    if (imageEl) {
+      imageEl.src = primaryImage?.url || heroStudioImage
+      imageEl.alt = primaryImage?.alt || product.name || 'ISRA MOBILES device'
+    }
+
+    if (mediaLinkEl) {
+      mediaLinkEl.href = productHref
+      mediaLinkEl.setAttribute('aria-label', `Inspect ${product.name || 'hardware'}`)
+    }
+
+    if (plateEl) {
+      plateEl.textContent = stockSummary.inStock
+        ? 'Featured In Stock'
+        : 'Catalogue Highlight'
+    }
+
+    if (counterEl) {
+      counterEl.hidden = slides.length <= 1
+      counterEl.textContent = `${String(activeIndex + 1).padStart(2, '0')} / ${String(slides.length).padStart(2, '0')}`
+    }
+
+    if (titleEl) {
+      titleEl.textContent = product.name || 'Featured Hardware'
+    }
+
+    if (metaEl) {
+      const parts = [product.brand?.name, product.category?.name].filter(Boolean)
+      metaEl.textContent = parts.length > 0 ? parts.join(' · ') : stockSummary.label
+    }
+
+    if (linkEl) {
+      linkEl.href = productHref
+      linkEl.innerHTML = `${pricing.hasPrice ? pricing.formattedPrice : 'Inspect'} ${renderIconSvg('arrowUpRight', { size: 14 })}`
+    }
+
+    if (segmentsEl) {
+      segmentsEl.querySelectorAll('.hero-showcase-segment').forEach((btn, idx) => {
+        const current = idx === activeIndex
+        btn.classList.toggle('is-active', current)
+        btn.setAttribute('aria-pressed', String(current))
+      })
+    }
   }
 
-  if (plateEl) {
-    plateEl.textContent = stockSummary.inStock ? 'Featured In Stock' : 'Catalogue Highlight'
+  const showSlide = (nextIndex, animate = true) => {
+    activeIndex = ((nextIndex % slides.length) + slides.length) % slides.length
+    const product = slides[activeIndex]
+
+    if (!animate) {
+      applySlideContent(product)
+      return
+    }
+
+    if (heroShowcaseSwitchTimeoutId) {
+      clearTimeout(heroShowcaseSwitchTimeoutId)
+    }
+
+    imageEl?.classList.add('is-switching')
+    captionEl?.classList.add('is-switching')
+
+    heroShowcaseSwitchTimeoutId = setTimeout(() => {
+      applySlideContent(product)
+      imageEl?.classList.remove('is-switching')
+      captionEl?.classList.remove('is-switching')
+    }, 150)
   }
 
-  if (titleEl) {
-    titleEl.textContent = featured.name || 'Featured Hardware'
+  const startAutoRotate = () => {
+    if (heroShowcaseTimerId) {
+      clearInterval(heroShowcaseTimerId)
+    }
+    if (slides.length <= 1) {
+      return
+    }
+    heroShowcaseTimerId = setInterval(() => {
+      const paused = cardEl?.dataset.paused === 'true'
+      if (!paused && typeof document !== 'undefined' && !document.hidden) {
+        showSlide(activeIndex + 1, true)
+      }
+    }, 2800)
   }
 
-  if (metaEl) {
-    const parts = [featured.brand?.name, featured.category?.name].filter(Boolean)
-    metaEl.textContent = parts.length > 0 ? parts.join(' · ') : stockSummary.label
+  if (segmentsEl) {
+    segmentsEl.replaceChildren()
+    segmentsEl.hidden = slides.length <= 1
+    if (slides.length > 1) {
+      slides.forEach((product, idx) => {
+        const btn = document.createElement('button')
+        btn.type = 'button'
+        btn.className = `hero-showcase-segment${idx === 0 ? ' is-active' : ''}`
+        btn.setAttribute('aria-label', `Show ${product.name || `product ${idx + 1}`}`)
+        btn.setAttribute('aria-pressed', String(idx === 0))
+        btn.addEventListener('click', () => {
+          showSlide(idx, idx !== activeIndex)
+          startAutoRotate()
+        })
+        segmentsEl.appendChild(btn)
+      })
+    }
   }
 
-  if (linkEl && featured.slug) {
-    linkEl.href = `/products/${encodeURIComponent(featured.slug)}/`
-    linkEl.innerHTML = `${pricing.hasPrice ? pricing.formattedPrice : 'Inspect'} ${renderIconSvg('arrowUpRight', { size: 14 })}`
+  if (cardEl && !cardEl.dataset.rotationBound) {
+    cardEl.dataset.rotationBound = 'true'
+    cardEl.dataset.paused = 'false'
+    cardEl.addEventListener('mouseenter', () => {
+      cardEl.dataset.paused = 'true'
+    })
+    cardEl.addEventListener('mouseleave', () => {
+      cardEl.dataset.paused = 'false'
+    })
+    cardEl.addEventListener('focusin', () => {
+      cardEl.dataset.paused = 'true'
+    })
+    cardEl.addEventListener('focusout', () => {
+      cardEl.dataset.paused = 'false'
+    })
   }
+
+  showSlide(0, false)
+  startAutoRotate()
 }
 
 function buildProductCardElement(product) {

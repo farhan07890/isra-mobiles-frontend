@@ -659,15 +659,28 @@ img {
   justify-content: center;
 }
 
+.hero-showcase-media-link {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
 .hero-showcase-media img {
   width: 100%;
   height: 100%;
   object-fit: contain;
-  padding: 18px;
-  transition: transform 0.6s var(--ease-out);
+  padding: 24px 20px 30px;
+  transition: opacity 0.22s var(--ease-out), transform 0.5s var(--ease-out);
 }
 
-.hero-showcase:hover .hero-showcase-media img {
+.hero-showcase-media img.is-switching {
+  opacity: 0.2;
+  transform: scale(0.985);
+}
+
+.hero-showcase:hover .hero-showcase-media img:not(.is-switching) {
   transform: scale(1.03);
 }
 
@@ -675,6 +688,7 @@ img {
   position: absolute;
   top: 14px;
   left: 14px;
+  z-index: 2;
   padding: 5px 10px;
   background: rgba(255, 255, 255, 0.94);
   border: 1px solid var(--border);
@@ -685,6 +699,60 @@ img {
   text-transform: uppercase;
 }
 
+.hero-showcase-counter {
+  position: absolute;
+  top: 14px;
+  right: 14px;
+  z-index: 2;
+  padding: 5px 9px;
+  background: rgba(255, 255, 255, 0.94);
+  border: 1px solid var(--border);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  color: var(--secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.hero-showcase-segments {
+  position: absolute;
+  left: 16px;
+  right: 16px;
+  bottom: 10px;
+  z-index: 2;
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
+.hero-showcase-segment {
+  -webkit-appearance: none;
+  appearance: none;
+  flex: 1;
+  padding: 8px 0;
+  border: none;
+  background: transparent;
+  cursor: pointer;
+}
+
+.hero-showcase-segment::before {
+  content: '';
+  display: block;
+  width: 100%;
+  height: 3px;
+  background: var(--border);
+  transition: background-color var(--dur-fast) ease, transform var(--dur-fast) ease;
+}
+
+.hero-showcase-segment:hover::before {
+  background: var(--border-strong);
+}
+
+.hero-showcase-segment.is-active::before {
+  background: var(--accent);
+}
+
 .hero-showcase-caption {
   padding: 18px 20px;
   border-top: 1px solid var(--border);
@@ -692,6 +760,11 @@ img {
   align-items: center;
   justify-content: space-between;
   gap: 16px;
+  transition: opacity 0.2s var(--ease-out);
+}
+
+.hero-showcase-caption.is-switching {
+  opacity: 0.35;
 }
 
 .hero-showcase-caption strong {
