@@ -140,11 +140,11 @@ function buildShellHtml() {
         <p>${pillar.description}</p>
         <button
           type="button"
-          class="text-link"
-          style="margin-top: auto; width: fit-content;"
+          class="pillar-action-btn"
           data-pillar-filter="${pillar.filterKey}"
         >
-          ${pillar.ctaLabel} ${renderIconSvg('arrowUpRight', { size: 14 })}
+          <span>${pillar.ctaLabel}</span>
+          ${renderIconSvg('arrowUpRight', { size: 15 })}
         </button>
       </article>
     `
