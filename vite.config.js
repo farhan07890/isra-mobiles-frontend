@@ -1,0 +1,91 @@
+
+import { fileURLToPath } from 'node:url'
+import { defineConfig } from 'vite'
+
+function rewriteAppRoutes(req, res, next) {
+  const pathname = req.url?.split('?')[0]
+
+  if (pathname?.startsWith('/products/') && pathname.endsWith('/')) {
+    req.url = '/product.html'
+  } else if (pathname === '/cart' || pathname === '/cart/') {
+    req.url = '/cart.html'
+  } else if (pathname === '/checkout' || pathname === '/checkout/') {
+    req.url = '/checkout.html'
+  } else if (
+    pathname === '/order-confirmation' ||
+    pathname === '/order-confirmation/'
+  ) {
+    req.url = '/order-confirmation.html'
+  } else if (pathname === '/login' || pathname === '/login/') {
+    req.url = '/login.html'
+  } else if (pathname === '/notifications' || pathname === '/notifications/') {
+    req.url = '/notifications.html'
+  } else if (pathname === '/account' || pathname === '/account/') {
+    req.url = '/account.html'
+  } else if (
+    pathname === '/my-orders' ||
+    pathname === '/my-orders/' ||
+    (pathname?.startsWith('/my-orders/') && pathname.endsWith('/'))
+  ) {
+    req.url = '/my-orders.html'
+  }
+
+  next()
+}
+
+// https://vite.dev/config/
+export default defineConfig({
+  appType: 'mpa',
+
+  devtools: {
+    // Enable DevTools only during development
+    apply: 'serve',
+  },
+
+  server: {
+    proxy: {
+      '/api': {
+        target: 'http://127.0.0.1:8000',
+        changeOrigin: true,
+      },
+      '/media': {
+        target: 'http://127.0.0.1:8000',
+        changeOrigin: true,
+      },
+    },
+  },
+
+  build: {
+    rollupOptions: {
+      input: {
+        main: fileURLToPath(new URL('./index.html', import.meta.url)),
+        product: fileURLToPath(new URL('./product.html', import.meta.url)),
+        cart: fileURLToPath(new URL('./cart.html', import.meta.url)),
+        checkout: fileURLToPath(new URL('./checkout.html', import.meta.url)),
+        orderConfirmation: fileURLToPath(
+          new URL('./order-confirmation.html', import.meta.url)
+        ),
+        login: fileURLToPath(new URL('./login.html', import.meta.url)),
+        account: fileURLToPath(new URL('./account.html', import.meta.url)),
+        notifications: fileURLToPath(
+          new URL('./notifications.html', import.meta.url)
+        ),
+        myOrders: fileURLToPath(new URL('./my-orders.html', import.meta.url)),
+      },
+    },
+  },
+
+  plugins: [
+    {
+      name: 'isra-mpa-routing',
+
+      configureServer(server) {
+        server.middlewares.use(rewriteAppRoutes)
+      },
+
+      configurePreviewServer(server) {
+        server.middlewares.use(rewriteAppRoutes)
+      },
+    },
+  ],
+})
