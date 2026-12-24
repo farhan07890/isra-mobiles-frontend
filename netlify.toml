@@ -6,11 +6,11 @@
 # Replace YOUR-RENDER-BACKEND with your actual Render web service URL and uncomment below,
 # while leaving VITE_API_BASE_URL unset in Netlify Environment Variables.
 #
-# [[redirects]]
-#   from = "/api/*"
-#   to = "https://YOUR-RENDER-BACKEND.onrender.com/api/:splat"
-#   status = 200
-#   force = true
+[[redirects]]
+  from = "/api/*"
+  to = "https://isramobileshops.onrender.com/api/:splat"
+  status = 200
+  force = true
 
 # ISRA MOBILES Vite MPA clean routes
 [[redirects]]
