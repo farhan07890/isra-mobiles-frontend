@@ -584,11 +584,11 @@ img {
 }
 
 .hero-editorial h1 {
-  font-size: clamp(32px, 4.6vw, 62px);
-  line-height: 1.05;
+  font-size: clamp(32px, 4.4vw, 58px);
+  line-height: 1.06;
   letter-spacing: -0.035em;
   font-weight: 800;
-  max-width: min(14ch, 100%);
+  max-width: min(18ch, 100%);
   overflow-wrap: break-word;
 }
 

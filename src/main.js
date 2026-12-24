@@ -180,11 +180,11 @@ function buildShellHtml() {
         <div class="hero-atelier-inner">
           <div class="hero-editorial">
             <div class="hero-meta-row">
-              <span class="eyebrow">ISRA MOBILES // Hardware & Repair</span>
+              <span class="eyebrow">ISRA MOBILES // Mobiles, Electronics &amp; Repair</span>
               <span class="hero-index-tag">01 / STOREFRONT</span>
             </div>
 
-            <h1 id="heroHeading">Engineered for clarity. <span>Built to last.</span></h1>
+            <h1 id="heroHeading">Mobiles &amp; electronics. <span>Sales, parts &amp; repair.</span></h1>
 
             <p class="hero-lead">
               New and refurbished smartphones, verified hardware accessories, internal components,
