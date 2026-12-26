@@ -210,13 +210,35 @@ export async function logoutCustomer() {
   return result
 }
 
-export async function updateCustomerMobile(mobileNumber) {
+export async function updateCustomerProfile(profilePayload = {}) {
   const result = await apiJsonRequest(`${AUTH_API_BASE}/me/`, {
     method: 'PATCH',
-    body: JSON.stringify({ mobile_number: mobileNumber }),
+    body: JSON.stringify(profilePayload),
   })
   if (result.ok) {
     setCachedCustomer(result.data)
+  }
+  return result
+}
+
+export async function updateCustomerMobile(mobileNumber) {
+  return updateCustomerProfile({ mobile_number: mobileNumber })
+}
+
+export async function requestEmailChangeOtp(email) {
+  return apiJsonRequest(`${AUTH_API_BASE}/me/email/request-otp/`, {
+    method: 'POST',
+    body: JSON.stringify({ email }),
+  })
+}
+
+export async function verifyEmailChangeOtp(email, otp) {
+  const result = await apiJsonRequest(`${AUTH_API_BASE}/me/email/verify/`, {
+    method: 'POST',
+    body: JSON.stringify({ email, otp }),
+  })
+  if (result.ok && result.data?.customer) {
+    setCachedCustomer(result.data.customer)
   }
   return result
 }

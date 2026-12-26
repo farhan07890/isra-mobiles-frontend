@@ -3,6 +3,8 @@ import assert from 'node:assert/strict'
 import {
   buildOrderPayload,
   calculateCheckoutTotals,
+  formatPickupDateDisplay,
+  formatPickupTime12h,
   normalizeIndianMobile,
   validateCheckoutForm,
   validateIndianPinCode,
@@ -28,16 +30,52 @@ test('validateIndianPinCode accepts 6-digit Indian PIN codes and rejects invalid
   assert.equal(validateIndianPinCode('4110').valid, false)
 })
 
-test('validateCheckoutForm enforces required fields per fulfilment option while keeping email optional', () => {
-  const pickupResult = validateCheckoutForm({
-    customer_name: 'Amina Khan',
-    customer_mobile: '+91 9876543210',
-    customer_email: '',
-    fulfilment_method: 'store_pickup',
-  })
+test('validateCheckoutForm enforces required fields per fulfilment option including pickup calendar, clock, and note', () => {
+  const missingSchedule = validateCheckoutForm(
+    {
+      customer_name: 'Amina Khan',
+      customer_mobile: '+91 9876543210',
+      fulfilment_method: 'store_pickup',
+    },
+    { todayIso: '2026-12-26' }
+  )
+  assert.equal(missingSchedule.valid, false)
+  assert.ok(missingSchedule.errors.pickup_date)
+  assert.ok(missingSchedule.errors.pickup_time)
+
+  const pastDateResult = validateCheckoutForm(
+    {
+      customer_name: 'Amina Khan',
+      customer_mobile: '+91 9876543210',
+      fulfilment_method: 'store_pickup',
+      pickup_date: '2026-12-25',
+      pickup_time: '14:30',
+    },
+    { todayIso: '2026-12-26' }
+  )
+  assert.equal(pastDateResult.valid, false)
+  assert.ok(pastDateResult.errors.pickup_date)
+
+  const pickupResult = validateCheckoutForm(
+    {
+      customer_name: 'Amina Khan',
+      customer_mobile: '+91 9876543210',
+      customer_email: '',
+      fulfilment_method: 'store_pickup',
+      pickup_date: '2026-12-27',
+      pickup_time: '15:30',
+      pickup_note: '  Friend will collect after work  ',
+    },
+    { todayIso: '2026-12-26' }
+  )
   assert.equal(pickupResult.valid, true)
   assert.equal(pickupResult.sanitized.customer_mobile, '9876543210')
   assert.equal(pickupResult.sanitized.building_details, '')
+  assert.equal(pickupResult.sanitized.pickup_date, '2026-12-27')
+  assert.equal(pickupResult.sanitized.pickup_time, '15:30')
+  assert.equal(pickupResult.sanitized.pickup_note, 'Friend will collect after work')
+  assert.equal(formatPickupTime12h('15:30'), '03:30 PM')
+  assert.ok(formatPickupDateDisplay('2026-12-27').includes('2026'))
 
   const badDelivery = validateCheckoutForm({
     customer_name: 'Amina Khan',
@@ -65,9 +103,15 @@ test('validateCheckoutForm enforces required fields per fulfilment option while 
     state: 'Maharashtra',
     pin_code: '411001',
     delivery_instructions: 'Ring bell',
+    pickup_date: '2026-12-27',
+    pickup_time: '15:30',
+    pickup_note: 'Should clear for delivery',
   })
   assert.equal(goodDelivery.valid, true)
   assert.equal(goodDelivery.sanitized.pin_code, '411001')
+  assert.equal(goodDelivery.sanitized.pickup_date, null)
+  assert.equal(goodDelivery.sanitized.pickup_time, null)
+  assert.equal(goodDelivery.sanitized.pickup_note, '')
 })
 
 test('calculateCheckoutTotals handles unconfigured vs configured delivery charge and store pickup', () => {
@@ -104,12 +148,17 @@ test('buildOrderPayload sends only product_id, variant_id, and quantity without 
   )
   assert.deepEqual(payload.items, [{ product_id: 1, variant_id: 10, quantity: 2 }])
 
-  const onlineValidated = validateCheckoutForm({
-    customer_name: 'Amina',
-    customer_mobile: '9876543210',
-    fulfilment_method: 'store_pickup',
-    payment_method: 'razorpay',
-  })
+  const onlineValidated = validateCheckoutForm(
+    {
+      customer_name: 'Amina',
+      customer_mobile: '9876543210',
+      fulfilment_method: 'store_pickup',
+      payment_method: 'razorpay',
+      pickup_date: '2026-12-27',
+      pickup_time: '15:30',
+    },
+    { todayIso: '2026-12-26' }
+  )
   assert.equal(onlineValidated.valid, true)
   assert.equal(onlineValidated.sanitized.payment_method, 'razorpay')
 })

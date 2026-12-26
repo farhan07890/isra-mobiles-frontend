@@ -4,7 +4,9 @@ import {
   extractApiError,
   initAuthNavbar,
   logoutCustomer,
-  updateCustomerMobile,
+  requestEmailChangeOtp,
+  updateCustomerProfile,
+  verifyEmailChangeOtp,
 } from './auth.js'
 import { initCartSync } from './cart.js'
 import { normalizeIndianMobile } from './checkoutHelpers.js'
@@ -14,6 +16,8 @@ import {
   renderSubpageHeader,
   setupNavbarMenu,
 } from './navbar.js'
+
+const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 
 function formatMemberDate(isoString) {
   if (!isoString) return ''
@@ -26,29 +30,58 @@ function formatMemberDate(isoString) {
   })
 }
 
+function setBannerState(banner, message, isError = false) {
+  if (!banner) return
+  if (!message) {
+    banner.hidden = true
+    banner.textContent = ''
+    banner.classList.remove('is-error', 'is-success')
+    return
+  }
+  banner.hidden = false
+  banner.textContent = message
+  banner.classList.toggle('is-error', isError)
+  banner.classList.toggle('is-success', !isError)
+}
+
 export function renderAccountPage(container, customer) {
   if (!container) {
-    return
+    return null
   }
 
   if (!customer || (!customer.email && !customer.mobile_number)) {
     if (typeof globalThis.window !== 'undefined') {
       globalThis.window.location.href = buildLoginRedirectUrl('/account/')
     }
-    return
+    return null
   }
 
   let currentCustomer = customer
-  let isSubmitting = false
+  let isProfileSubmitting = false
+  let isEmailSubmitting = false
+  let pendingNewEmail = ''
+  let cooldownRemaining = 0
+  let emailTimerId = null
+
+  function stopEmailCountdown() {
+    if (emailTimerId !== null) {
+      clearInterval(emailTimerId)
+      emailTimerId = null
+    }
+  }
 
   container.replaceChildren()
 
   const layout = document.createElement('div')
   layout.className = 'account-layout'
 
+  const mainColumn = document.createElement('div')
+  mainColumn.className = 'account-main-column'
+
   const profileCard = document.createElement('section')
+  profileCard.id = 'accountProfileCard'
   profileCard.className = 'account-card'
-  profileCard.setAttribute('aria-label', 'Account details')
+  profileCard.setAttribute('aria-label', 'Profile details')
 
   const memberSince = formatMemberDate(currentCustomer.created_at)
   const displayName =
@@ -57,32 +90,44 @@ export function renderAccountPage(container, customer) {
       : ''
 
   profileCard.innerHTML = `
-    <span class="eyebrow">CUSTOMER ACCOUNT</span>
+    <span class="eyebrow">PROFILE DETAILS</span>
     <h1>My Account</h1>
     <p class="account-member-meta">
-      ${memberSince ? `Member since ${memberSince}` : 'Verified email account'}
+      ${memberSince ? `Member since ${memberSince}` : 'Verified customer account'}
     </p>
 
     <dl class="account-details-list">
       <div class="account-detail-item">
-        <dt>Customer Name</dt>
+        <dt>Full Name</dt>
         <dd id="accountCustomerName"></dd>
       </div>
       <div class="account-detail-item">
-        <dt>Verified Email</dt>
-        <dd id="accountCustomerEmailDisplay"></dd>
+        <dt>Phone Number</dt>
+        <dd id="accountCustomerMobile"></dd>
       </div>
       <div class="account-detail-item">
-        <dt>Contact Mobile</dt>
-        <dd id="accountCustomerMobile"></dd>
+        <dt>Sign-In Email</dt>
+        <dd id="accountCustomerEmailDisplay"></dd>
       </div>
     </dl>
 
     <div id="accountMessageBanner" class="auth-message" role="status" aria-live="polite" hidden></div>
 
-    <form id="accountMobileForm" class="account-email-form" novalidate>
+    <form id="accountProfileForm" class="account-email-form" novalidate>
       <div class="form-field">
-        <label for="accountMobileInput">Contact Mobile Number (Optional for account, required when ordering)</label>
+        <label for="accountNameInput">Full Name (Optional)</label>
+        <input
+          id="accountNameInput"
+          name="name"
+          type="text"
+          autocomplete="name"
+          maxlength="150"
+          placeholder="Enter your full name"
+        />
+      </div>
+
+      <div class="form-field">
+        <label for="accountMobileInput">Phone Number (Optional in profile, required at checkout)</label>
         <div class="mobile-input-group">
           <span class="country-code-prefix" aria-hidden="true">+91</span>
           <input
@@ -95,26 +140,86 @@ export function renderAccountPage(container, customer) {
             placeholder="10-digit mobile number"
           />
         </div>
+        <p class="account-field-hint">
+          Saving your mobile number here pre-fills checkout so our store team can reach you quickly.
+        </p>
       </div>
-      <button type="submit" id="saveAccountMobileBtn" class="button button-dark">
-        Save Mobile Number
+
+      <button type="submit" id="saveAccountProfileBtn" class="button button-dark">
+        Save Profile
       </button>
     </form>
   `
 
-  const nameEl = profileCard.querySelector('#accountCustomerName')
-  nameEl.textContent = displayName || 'Not provided yet'
+  const emailCard = document.createElement('section')
+  emailCard.id = 'accountEmailCard'
+  emailCard.className = 'account-card'
+  emailCard.setAttribute('aria-label', 'Email settings')
+  emailCard.innerHTML = `
+    <span class="eyebrow">EMAIL ADDRESS</span>
+    <h2 class="account-section-title">Sign-In &amp; Order Email</h2>
+    <p class="account-card-copy">
+      Used for passwordless 6-digit OTP sign-in and optional order updates. Updating your email requires OTP verification on the new inbox.
+    </p>
 
-  const emailDisplayEl = profileCard.querySelector('#accountCustomerEmailDisplay')
-  emailDisplayEl.textContent = currentCustomer.email || 'Not linked'
+    <div class="account-email-status-row">
+      <div>
+        <span class="account-email-label">Current Email</span>
+        <strong id="accountSectionEmailValue" class="account-email-value"></strong>
+      </div>
+      <span id="accountEmailVerifiedBadge" class="account-verified-badge" hidden>Verified</span>
+    </div>
 
-  const mobileEl = profileCard.querySelector('#accountCustomerMobile')
-  mobileEl.textContent = currentCustomer.mobile_number
-    ? `+91 ${currentCustomer.mobile_number}`
-    : 'Not saved yet (required at checkout)'
+    <div id="accountEmailMessageBanner" class="auth-message" role="status" aria-live="polite" hidden></div>
 
-  const mobileInput = profileCard.querySelector('#accountMobileInput')
-  mobileInput.value = currentCustomer.mobile_number || ''
+    <form id="accountEmailRequestForm" class="account-email-form" novalidate>
+      <div class="form-field">
+        <label for="accountNewEmailInput">Add or Change Email Address</label>
+        <input
+          id="accountNewEmailInput"
+          name="email"
+          type="email"
+          inputmode="email"
+          autocomplete="email"
+          maxlength="254"
+          placeholder="newemail@gmail.com"
+        />
+      </div>
+      <button type="submit" id="sendEmailChangeOtpBtn" class="button button-dark">
+        Send Verification Code
+      </button>
+    </form>
+
+    <form id="accountEmailVerifyForm" class="account-email-form account-email-verify-box" hidden novalidate>
+      <p class="account-card-copy">
+        Enter the 6-digit verification code sent to <strong id="accountPendingEmailDisplay"></strong>.
+      </p>
+      <div class="form-field">
+        <label for="accountEmailOtpInput">6-Digit Verification Code</label>
+        <input
+          id="accountEmailOtpInput"
+          name="otp"
+          type="text"
+          inputmode="numeric"
+          autocomplete="one-time-code"
+          maxlength="6"
+          placeholder="Enter 6-digit code"
+          class="otp-code-input"
+        />
+      </div>
+      <button type="submit" id="verifyEmailChangeBtn" class="button button-dark">
+        Verify &amp; Save Email
+      </button>
+      <div class="account-inline-actions">
+        <button type="button" id="resendEmailChangeOtpBtn" class="auth-text-button" disabled>
+          Resend OTP
+        </button>
+        <button type="button" id="cancelEmailChangeBtn" class="auth-text-button">
+          Cancel
+        </button>
+      </div>
+    </form>
+  `
 
   const sideColumn = document.createElement('aside')
   sideColumn.className = 'account-actions-column'
@@ -148,98 +253,355 @@ export function renderAccountPage(container, customer) {
     </button>
   `
 
+  mainColumn.append(profileCard, emailCard)
   sideColumn.append(ordersCard, sessionCard)
-  layout.append(profileCard, sideColumn)
+  layout.append(mainColumn, sideColumn)
   container.append(layout)
 
-  const messageBanner = profileCard.querySelector('#accountMessageBanner')
-  const mobileForm = profileCard.querySelector('#accountMobileForm')
-  const saveBtn = profileCard.querySelector('#saveAccountMobileBtn')
+  const nameEl = profileCard.querySelector('#accountCustomerName')
+  const mobileEl = profileCard.querySelector('#accountCustomerMobile')
+  const emailDisplayEl = profileCard.querySelector('#accountCustomerEmailDisplay')
+  const nameInput = profileCard.querySelector('#accountNameInput')
+  const mobileInput = profileCard.querySelector('#accountMobileInput')
+  const profileMessageBanner = profileCard.querySelector('#accountMessageBanner')
+  const profileForm = profileCard.querySelector('#accountProfileForm')
+  const saveProfileBtn = profileCard.querySelector('#saveAccountProfileBtn')
+
+  const sectionEmailValueEl = emailCard.querySelector('#accountSectionEmailValue')
+  const verifiedBadgeEl = emailCard.querySelector('#accountEmailVerifiedBadge')
+  const emailMessageBanner = emailCard.querySelector('#accountEmailMessageBanner')
+  const emailRequestForm = emailCard.querySelector('#accountEmailRequestForm')
+  const newEmailInput = emailCard.querySelector('#accountNewEmailInput')
+  const sendEmailOtpBtn = emailCard.querySelector('#sendEmailChangeOtpBtn')
+  const emailVerifyForm = emailCard.querySelector('#accountEmailVerifyForm')
+  const pendingEmailEl = emailCard.querySelector('#accountPendingEmailDisplay')
+  const emailOtpInput = emailCard.querySelector('#accountEmailOtpInput')
+  const verifyEmailBtn = emailCard.querySelector('#verifyEmailChangeBtn')
+  const resendEmailOtpBtn = emailCard.querySelector('#resendEmailChangeOtpBtn')
+  const cancelEmailChangeBtn = emailCard.querySelector('#cancelEmailChangeBtn')
+
   const logoutBtn = sessionCard.querySelector('#accountLogoutButton')
 
-  function showMessage(message, isError = false) {
-    if (!message) {
-      messageBanner.hidden = true
-      messageBanner.textContent = ''
-      messageBanner.classList.remove('is-error', 'is-success')
-      return
-    }
-    messageBanner.hidden = false
-    messageBanner.textContent = message
-    messageBanner.classList.toggle('is-error', isError)
-    messageBanner.classList.toggle('is-success', !isError)
+  function syncCustomerDisplay() {
+    const cleanName =
+      typeof currentCustomer.name === 'string' && currentCustomer.name.trim()
+        ? currentCustomer.name.trim()
+        : ''
+
+    nameEl.textContent = cleanName || 'Not provided yet'
+    nameInput.value = cleanName
+
+    mobileEl.textContent = currentCustomer.mobile_number
+      ? `+91 ${currentCustomer.mobile_number}`
+      : 'Not saved yet (required at checkout)'
+    mobileInput.value = currentCustomer.mobile_number || ''
+
+    const currentEmail = currentCustomer.email || ''
+    emailDisplayEl.textContent = currentEmail || 'Not linked yet'
+    sectionEmailValueEl.textContent = currentEmail || 'Not added yet'
+    verifiedBadgeEl.hidden = !currentEmail
   }
 
-  mobileForm.addEventListener('submit', async (event) => {
-    event.preventDefault()
-    if (isSubmitting) return
-    showMessage('')
+  function updateResendButton() {
+    if (cooldownRemaining > 0) {
+      resendEmailOtpBtn.disabled = true
+      resendEmailOtpBtn.textContent = `Resend OTP in ${cooldownRemaining}s`
+    } else {
+      resendEmailOtpBtn.disabled = isEmailSubmitting
+      resendEmailOtpBtn.textContent = 'Resend OTP'
+    }
+  }
 
+  function startEmailCountdown(seconds = 60) {
+    stopEmailCountdown()
+    cooldownRemaining = Math.max(0, Number(seconds) || 0)
+    updateResendButton()
+
+    if (cooldownRemaining > 0) {
+      emailTimerId = setInterval(() => {
+        cooldownRemaining = Math.max(0, cooldownRemaining - 1)
+        updateResendButton()
+        if (cooldownRemaining <= 0) {
+          stopEmailCountdown()
+        }
+      }, 1000)
+    }
+  }
+
+  function resetEmailChangeStep() {
+    stopEmailCountdown()
+    cooldownRemaining = 0
+    pendingNewEmail = ''
+    emailOtpInput.value = ''
+    emailVerifyForm.hidden = true
+    emailRequestForm.hidden = false
+  }
+
+  syncCustomerDisplay()
+  if (displayName) {
+    nameEl.textContent = displayName
+  }
+
+  profileForm.addEventListener('submit', async (event) => {
+    event.preventDefault()
+    if (isProfileSubmitting) return
+    setBannerState(profileMessageBanner, '')
+
+    const rawName = nameInput.value.trim().replace(/\s+/g, ' ')
     const rawMobile = mobileInput.value.trim()
-    let normalizedValue = ''
+    let normalizedMobile = ''
     if (rawMobile) {
       const check = normalizeIndianMobile(rawMobile)
       if (!check.valid) {
-        showMessage(check.error, true)
+        setBannerState(profileMessageBanner, check.error, true)
         return
       }
-      normalizedValue = check.value
+      normalizedMobile = check.value
     }
 
-    isSubmitting = true
-    saveBtn.disabled = true
-    saveBtn.textContent = 'Saving...'
+    isProfileSubmitting = true
+    saveProfileBtn.disabled = true
+    saveProfileBtn.textContent = 'Saving...'
 
     try {
-      const result = await updateCustomerMobile(normalizedValue)
+      const result = await updateCustomerProfile({
+        name: rawName,
+        mobile_number: normalizedMobile,
+      })
       if (!result.ok) {
         if (result.status === 401 || result.status === 403) {
           window.location.href = buildLoginRedirectUrl('/account/')
           return
         }
-        showMessage(
-          extractApiError(result.data, 'Unable to update mobile number.'),
+        setBannerState(
+          profileMessageBanner,
+          extractApiError(result.data, 'Unable to update profile details.'),
           true
         )
         return
       }
 
       currentCustomer = result.data
-      mobileEl.textContent = currentCustomer.mobile_number
-        ? `+91 ${currentCustomer.mobile_number}`
-        : 'Not saved yet (required at checkout)'
-      mobileInput.value = currentCustomer.mobile_number || ''
-      showMessage(
-        normalizedValue
-          ? 'Contact mobile number saved.'
-          : 'Saved mobile number cleared.',
+      syncCustomerDisplay()
+      setBannerState(
+        profileMessageBanner,
+        normalizedMobile
+          ? 'Profile details and phone number saved.'
+          : 'Profile details saved.',
         false
       )
     } catch {
-      showMessage('Unable to connect to the server. Please try again.', true)
+      setBannerState(
+        profileMessageBanner,
+        'Unable to connect to the server. Please try again.',
+        true
+      )
     } finally {
-      isSubmitting = false
-      saveBtn.disabled = false
-      saveBtn.textContent = 'Save Mobile Number'
+      isProfileSubmitting = false
+      saveProfileBtn.disabled = false
+      saveProfileBtn.textContent = 'Save Profile'
     }
   })
 
+  emailRequestForm.addEventListener('submit', async (event) => {
+    event.preventDefault()
+    if (isEmailSubmitting) return
+    setBannerState(emailMessageBanner, '')
+
+    const candidateEmail = newEmailInput.value.trim().toLowerCase()
+    if (!candidateEmail || !EMAIL_REGEX.test(candidateEmail)) {
+      setBannerState(
+        emailMessageBanner,
+        'Enter a valid Gmail or email address.',
+        true
+      )
+      return
+    }
+
+    if (
+      currentCustomer.email &&
+      currentCustomer.email.toLowerCase() === candidateEmail
+    ) {
+      setBannerState(
+        emailMessageBanner,
+        'This is already your current verified email address.',
+        true
+      )
+      return
+    }
+
+    isEmailSubmitting = true
+    sendEmailOtpBtn.disabled = true
+    sendEmailOtpBtn.textContent = 'Sending code...'
+
+    try {
+      const result = await requestEmailChangeOtp(candidateEmail)
+      if (!result.ok) {
+        if (result.status === 401 || result.status === 403) {
+          window.location.href = buildLoginRedirectUrl('/account/')
+          return
+        }
+        setBannerState(
+          emailMessageBanner,
+          extractApiError(result.data, 'Unable to send verification code.'),
+          true
+        )
+        return
+      }
+
+      pendingNewEmail = candidateEmail
+      pendingEmailEl.textContent = candidateEmail
+      emailOtpInput.value = ''
+      emailRequestForm.hidden = true
+      emailVerifyForm.hidden = false
+      startEmailCountdown(result.data?.cooldown_seconds ?? 60)
+      setBannerState(
+        emailMessageBanner,
+        `Verification code sent to ${candidateEmail}.`,
+        false
+      )
+    } catch {
+      setBannerState(
+        emailMessageBanner,
+        'Unable to connect to the server. Please try again.',
+        true
+      )
+    } finally {
+      isEmailSubmitting = false
+      sendEmailOtpBtn.disabled = false
+      sendEmailOtpBtn.textContent = 'Send Verification Code'
+    }
+  })
+
+  emailVerifyForm.addEventListener('submit', async (event) => {
+    event.preventDefault()
+    if (isEmailSubmitting || !pendingNewEmail) return
+    setBannerState(emailMessageBanner, '')
+
+    const otpCode = emailOtpInput.value.trim()
+    if (!/^\d{6}$/.test(otpCode)) {
+      setBannerState(emailMessageBanner, 'Enter a valid 6-digit OTP.', true)
+      return
+    }
+
+    isEmailSubmitting = true
+    verifyEmailBtn.disabled = true
+    verifyEmailBtn.textContent = 'Verifying...'
+
+    try {
+      const result = await verifyEmailChangeOtp(pendingNewEmail, otpCode)
+      if (!result.ok) {
+        if (result.status === 401 || result.status === 403) {
+          window.location.href = buildLoginRedirectUrl('/account/')
+          return
+        }
+        setBannerState(
+          emailMessageBanner,
+          extractApiError(result.data, 'Unable to verify OTP. Please try again.'),
+          true
+        )
+        return
+      }
+
+      if (result.data?.customer) {
+        currentCustomer = result.data.customer
+      } else {
+        currentCustomer = { ...currentCustomer, email: pendingNewEmail }
+      }
+      newEmailInput.value = ''
+      resetEmailChangeStep()
+      syncCustomerDisplay()
+      setBannerState(
+        emailMessageBanner,
+        'Email address verified and updated.',
+        false
+      )
+    } catch {
+      setBannerState(
+        emailMessageBanner,
+        'Unable to connect to the server. Please try again.',
+        true
+      )
+    } finally {
+      isEmailSubmitting = false
+      verifyEmailBtn.disabled = false
+      verifyEmailBtn.textContent = 'Verify & Save Email'
+    }
+  })
+
+  resendEmailOtpBtn.addEventListener('click', async () => {
+    if (isEmailSubmitting || cooldownRemaining > 0 || !pendingNewEmail) return
+    setBannerState(emailMessageBanner, '')
+    isEmailSubmitting = true
+    resendEmailOtpBtn.disabled = true
+    resendEmailOtpBtn.textContent = 'Sending...'
+
+    try {
+      const result = await requestEmailChangeOtp(pendingNewEmail)
+      if (!result.ok) {
+        setBannerState(
+          emailMessageBanner,
+          extractApiError(result.data, 'Unable to resend verification code.'),
+          true
+        )
+        if (result.data?.retry_after) {
+          startEmailCountdown(result.data.retry_after)
+        } else {
+          updateResendButton()
+        }
+        return
+      }
+
+      setBannerState(
+        emailMessageBanner,
+        `A new code has been sent to ${pendingNewEmail}.`,
+        false
+      )
+      startEmailCountdown(result.data?.cooldown_seconds ?? 60)
+    } catch {
+      setBannerState(
+        emailMessageBanner,
+        'Unable to connect to the server. Please try again.',
+        true
+      )
+      updateResendButton()
+    } finally {
+      isEmailSubmitting = false
+      updateResendButton()
+    }
+  })
+
+  cancelEmailChangeBtn.addEventListener('click', () => {
+    if (isEmailSubmitting) return
+    resetEmailChangeStep()
+    setBannerState(emailMessageBanner, '')
+  })
+
   logoutBtn.addEventListener('click', async () => {
-    if (isSubmitting) return
-    isSubmitting = true
+    if (isProfileSubmitting || isEmailSubmitting) return
+    isProfileSubmitting = true
     logoutBtn.disabled = true
     logoutBtn.textContent = 'Logging out...'
 
     try {
+      stopEmailCountdown()
       await logoutCustomer()
       window.location.href = '/'
     } catch {
-      showMessage('Unable to log out right now. Please try again.', true)
-      isSubmitting = false
+      setBannerState(
+        profileMessageBanner,
+        'Unable to log out right now. Please try again.',
+        true
+      )
+      isProfileSubmitting = false
       logoutBtn.disabled = false
       logoutBtn.textContent = 'Log out'
     }
   })
+
+  return {
+    cleanup: stopEmailCountdown,
+  }
 }
 
 if (typeof document !== 'undefined') {

@@ -11,6 +11,7 @@ import {
 import {
   buildOrderPayload,
   calculateCheckoutTotals,
+  getTodayLocalIsoDate,
   saveConfirmedOrder,
   validateCheckoutForm,
 } from './checkoutHelpers.js'
@@ -271,7 +272,7 @@ export function renderCheckoutPage(root, initialConfig = null) {
 
         <div class="form-field">
           <label for="customer_email">Email Address (Optional)</label>
-          <input id="customer_email" name="customer_email" type="email" autocomplete="email" placeholder="Optional — for updates" />
+          <input id="customer_email" name="customer_email" type="email" autocomplete="email" placeholder="Optional — receive order confirmation email" />
           <p class="field-error" data-error-for="customer_email" hidden></p>
         </div>
       </div>
@@ -339,8 +340,46 @@ export function renderCheckoutPage(root, initialConfig = null) {
       </div>
 
       <div id="storePickupInfo" class="pickup-info-card" hidden>
-        <strong>Store Pickup Location</strong>
-        <p id="pickupLocationText"></p>
+        <div class="pickup-location-banner">
+          <strong>Store Pickup Location</strong>
+          <p id="pickupLocationText"></p>
+        </div>
+
+        <div class="checkout-form-grid pickup-schedule-grid">
+          <div class="form-field">
+            <label for="pickup_date" class="pickup-label-with-icon">
+              ${renderIconSvg('calendar', { size: 15 })}
+              <span>Pickup / Visit Date <span aria-hidden="true">*</span></span>
+            </label>
+            <input id="pickup_date" name="pickup_date" type="date" min="${getTodayLocalIsoDate()}" />
+            <div class="pickup-preset-row" aria-label="Quick date selection">
+              <button type="button" class="pickup-preset-chip" data-pickup-date-offset="0">Today</button>
+              <button type="button" class="pickup-preset-chip" data-pickup-date-offset="1">Tomorrow</button>
+            </div>
+            <p class="field-error" data-error-for="pickup_date" hidden></p>
+          </div>
+
+          <div class="form-field">
+            <label for="pickup_time" class="pickup-label-with-icon">
+              ${renderIconSvg('clock', { size: 15 })}
+              <span>Preferred Timing <span aria-hidden="true">*</span></span>
+            </label>
+            <input id="pickup_time" name="pickup_time" type="time" />
+            <div class="pickup-preset-row" aria-label="Quick pickup times">
+              <button type="button" class="pickup-preset-chip" data-pickup-time="11:00">11:00 AM</button>
+              <button type="button" class="pickup-preset-chip" data-pickup-time="14:00">02:00 PM</button>
+              <button type="button" class="pickup-preset-chip" data-pickup-time="17:00">05:00 PM</button>
+              <button type="button" class="pickup-preset-chip" data-pickup-time="19:30">07:30 PM</button>
+            </div>
+            <p class="field-error" data-error-for="pickup_time" hidden></p>
+          </div>
+
+          <div class="form-field form-field-full">
+            <label for="pickup_note">Note for Store Visit (Optional)</label>
+            <textarea id="pickup_note" name="pickup_note" rows="2" maxlength="500" placeholder="Add a short note (e.g., preferred contact time, quick device inspection, or who will collect)"></textarea>
+            <p class="field-error" data-error-for="pickup_note" hidden></p>
+          </div>
+        </div>
       </div>
     </div>
 
@@ -449,6 +488,8 @@ export function renderCheckoutPage(root, initialConfig = null) {
   const deliveryPanel = form.querySelector('#deliveryAddressFields')
   const pickupPanel = form.querySelector('#storePickupInfo')
   const pickupLocationText = form.querySelector('#pickupLocationText')
+  const pickupDateInput = form.querySelector('#pickup_date')
+  const pickupTimeInput = form.querySelector('#pickup_time')
   const errorBanner = form.querySelector('#checkoutErrorBanner')
   const submitButton = form.querySelector('#placeOrderButton')
   const razorpayRadio = form.querySelector('input[name="payment_method"][value="razorpay"]')
@@ -568,6 +609,59 @@ export function renderCheckoutPage(root, initialConfig = null) {
     }
   }
 
+  function syncPickupPresetHighlights() {
+    const todayIso = getTodayLocalIsoDate()
+    const tomorrow = new Date()
+    tomorrow.setDate(tomorrow.getDate() + 1)
+    const tomorrowIso = getTodayLocalIsoDate(tomorrow)
+
+    form.querySelectorAll('[data-pickup-date-offset]').forEach((btn) => {
+      const targetIso = btn.dataset.pickupDateOffset === '1' ? tomorrowIso : todayIso
+      btn.classList.toggle('is-selected', pickupDateInput?.value === targetIso)
+    })
+
+    form.querySelectorAll('[data-pickup-time]').forEach((btn) => {
+      btn.classList.toggle(
+        'is-selected',
+        pickupTimeInput?.value?.slice(0, 5) === btn.dataset.pickupTime
+      )
+    })
+  }
+
+  form.querySelectorAll('[data-pickup-date-offset]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      if (!pickupDateInput) return
+      const offset = Number.parseInt(btn.dataset.pickupDateOffset || '0', 10)
+      const target = new Date()
+      target.setDate(target.getDate() + offset)
+      pickupDateInput.value = getTodayLocalIsoDate(target)
+      pickupDateInput.classList.remove('has-error')
+      const err = form.querySelector('[data-error-for="pickup_date"]')
+      if (err) {
+        err.hidden = true
+        err.textContent = ''
+      }
+      syncPickupPresetHighlights()
+    })
+  })
+
+  form.querySelectorAll('[data-pickup-time]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      if (!pickupTimeInput) return
+      pickupTimeInput.value = btn.dataset.pickupTime || ''
+      pickupTimeInput.classList.remove('has-error')
+      const err = form.querySelector('[data-error-for="pickup_time"]')
+      if (err) {
+        err.hidden = true
+        err.textContent = ''
+      }
+      syncPickupPresetHighlights()
+    })
+  })
+
+  pickupDateInput?.addEventListener('change', syncPickupPresetHighlights)
+  pickupTimeInput?.addEventListener('change', syncPickupPresetHighlights)
+
   form.querySelectorAll('input[name="fulfilment_method"], input[name="payment_method"]').forEach((radio) => {
     radio.addEventListener('change', () => {
       clearFieldErrors()
@@ -637,6 +731,9 @@ export function renderCheckoutPage(root, initialConfig = null) {
           'city',
           'state',
           'pin_code',
+          'pickup_date',
+          'pickup_time',
+          'pickup_note',
         ])
         const fieldErrors = {}
         const generalMessages = []
@@ -761,6 +858,7 @@ export function renderCheckoutPage(root, initialConfig = null) {
       if (!banner) return
 
       if (customer && (customer.email || customer.mobile_number)) {
+        const nameInput = form.querySelector('#customer_name')
         const identityText = customer.email
           ? customer.email
           : `+91 ${customer.mobile_number}`
@@ -770,6 +868,9 @@ export function renderCheckoutPage(root, initialConfig = null) {
         )
         banner.classList.add('is-authenticated')
 
+        if (nameInput && !nameInput.value.trim() && customer.name) {
+          nameInput.value = customer.name
+        }
         if (mobileInput && !mobileInput.value.trim() && customer.mobile_number) {
           mobileInput.value = customer.mobile_number
         }

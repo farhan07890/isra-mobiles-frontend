@@ -8,6 +8,10 @@ import {
 } from './auth.js'
 import { initCartSync } from './cart.js'
 import {
+  formatPickupDateDisplay,
+  formatPickupTime12h,
+} from './checkoutHelpers.js'
+import {
   renderAccountSectionNav,
   renderSiteFooter,
   renderSubpageHeader,
@@ -192,11 +196,17 @@ export function renderOrdersList(container, payload, onPageChange) {
 
     const fulfilmentSpan = document.createElement('span')
     fulfilmentSpan.className = 'order-history-fulfilment'
-    fulfilmentSpan.textContent =
+    const formattedPickupDate = formatPickupDateDisplay(order.pickup_date)
+    const formattedPickupTime = formatPickupTime12h(order.pickup_time)
+    const baseFulfilment =
       order.fulfilment_method_display ||
       (order.fulfilment_method === 'store_pickup'
         ? 'Store Pickup'
         : 'Home Delivery')
+    fulfilmentSpan.textContent =
+      order.fulfilment_method === 'store_pickup' && (formattedPickupDate || formattedPickupTime)
+        ? [baseFulfilment, formattedPickupDate, formattedPickupTime].filter(Boolean).join(' · ')
+        : baseFulfilment
 
     const totalStrong = document.createElement('strong')
     totalStrong.className = 'order-history-total'
@@ -407,6 +417,25 @@ export function renderOrderDetail(container, order) {
       order.pickup_location ||
       'Store address not yet configured — pickup details will be confirmed via phone.'
     fulfilmentBox.append(pickupNote)
+
+    const formattedDate = formatPickupDateDisplay(order.pickup_date)
+    const formattedTime = formatPickupTime12h(order.pickup_time)
+    if (formattedDate || formattedTime) {
+      const scheduleLine = document.createElement('p')
+      scheduleLine.textContent = [
+        formattedDate ? `Scheduled Date: ${formattedDate}` : '',
+        formattedTime ? `Timing: ${formattedTime}` : '',
+      ]
+        .filter(Boolean)
+        .join(' · ')
+      fulfilmentBox.append(scheduleLine)
+    }
+
+    if (order.pickup_note) {
+      const customerPickupNote = document.createElement('p')
+      customerPickupNote.textContent = `Note: ${order.pickup_note}`
+      fulfilmentBox.append(customerPickupNote)
+    }
   } else {
     const addr1 = document.createElement('p')
     addr1.textContent = [order.building_details, order.street_locality]

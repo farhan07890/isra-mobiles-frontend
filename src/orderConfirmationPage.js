@@ -1,7 +1,12 @@
 import './style.css'
 import { initAuthNavbar } from './auth.js'
 import { initCartSync } from './cart.js'
-import { loadConfirmedOrder, saveConfirmedOrder } from './checkoutHelpers.js'
+import {
+  formatPickupDateDisplay,
+  formatPickupTime12h,
+  loadConfirmedOrder,
+  saveConfirmedOrder,
+} from './checkoutHelpers.js'
 import { renderSiteFooter, renderSubpageHeader, setupNavbarMenu } from './navbar.js'
 import {
   fetchOrderPaymentStatus,
@@ -171,6 +176,25 @@ export function renderOrderConfirmation(
       order.pickup_location ||
       'Store address not yet configured — pickup details will be confirmed via your mobile number.'
     fulfilmentBox.append(pickupNote)
+
+    const formattedDate = formatPickupDateDisplay(order.pickup_date)
+    const formattedTime = formatPickupTime12h(order.pickup_time)
+    if (formattedDate || formattedTime) {
+      const scheduleLine = document.createElement('p')
+      scheduleLine.textContent = [
+        formattedDate ? `Scheduled Date: ${formattedDate}` : '',
+        formattedTime ? `Timing: ${formattedTime}` : '',
+      ]
+        .filter(Boolean)
+        .join(' · ')
+      fulfilmentBox.append(scheduleLine)
+    }
+
+    if (order.pickup_note) {
+      const noteLine = document.createElement('p')
+      noteLine.textContent = `Note: ${order.pickup_note}`
+      fulfilmentBox.append(noteLine)
+    }
   } else {
     const line1 = document.createElement('p')
     line1.textContent = [order.building_details, order.street_locality]

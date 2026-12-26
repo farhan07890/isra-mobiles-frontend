@@ -7,10 +7,13 @@ import {
   fetchCurrentCustomer,
   getCsrfToken,
   readCookie,
+  requestEmailChangeOtp,
   requestOtp,
   resetAuthCache,
   resolveSafeRedirect,
   updateCustomerMobile,
+  updateCustomerProfile,
+  verifyEmailChangeOtp,
   verifyOtp,
 } from './auth.js'
 
@@ -125,6 +128,53 @@ test('requestOtp, verifyOtp, and updateCustomerMobile send email OTP and optiona
   assert.deepEqual(calls[0].body, { email: 'user@gmail.com' })
   assert.deepEqual(calls[1].body, { email: 'user@gmail.com', otp: '123456' })
   assert.deepEqual(calls[2].body, { mobile_number: '9876543210' })
+})
+
+test('updateCustomerProfile, requestEmailChangeOtp, and verifyEmailChangeOtp handle profile and email updates', async () => {
+  resetAuthCache()
+  globalThis.document = { cookie: 'csrftoken=csrf-test-token' }
+  const calls = []
+  globalThis.fetch = async (url, init) => {
+    calls.push({ url, method: init.method, body: JSON.parse(init.body || '{}') })
+    if (url.endsWith('/me/')) {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          name: 'Syed Farhan',
+          email: 'user@gmail.com',
+          mobile_number: '9876543210',
+        }),
+      }
+    }
+    if (url.endsWith('/me/email/request-otp/')) {
+      return { ok: true, status: 200, json: async () => ({ cooldown_seconds: 60 }) }
+    }
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({
+        detail: 'Email address verified and updated.',
+        customer: {
+          name: 'Syed Farhan',
+          email: 'new@gmail.com',
+          mobile_number: '9876543210',
+        },
+      }),
+    }
+  }
+
+  await updateCustomerProfile({ name: 'Syed Farhan', mobile_number: '9876543210' })
+  await requestEmailChangeOtp('new@gmail.com')
+  const verifyRes = await verifyEmailChangeOtp('new@gmail.com', '654321')
+
+  assert.equal(calls.length, 3)
+  assert.deepEqual(calls[0].body, { name: 'Syed Farhan', mobile_number: '9876543210' })
+  assert.match(calls[1].url, /\/api\/auth\/me\/email\/request-otp\/$/)
+  assert.deepEqual(calls[1].body, { email: 'new@gmail.com' })
+  assert.match(calls[2].url, /\/api\/auth\/me\/email\/verify\/$/)
+  assert.deepEqual(calls[2].body, { email: 'new@gmail.com', otp: '654321' })
+  assert.equal(verifyRes.data.customer.email, 'new@gmail.com')
 })
 
 test('applyNavbarAuthState toggles Login vs My Account link cleanly', () => {

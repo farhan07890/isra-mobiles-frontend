@@ -2119,10 +2119,65 @@ img {
 }
 
 .pickup-info-card {
-  padding: 14px 16px;
+  padding: 18px;
   background: var(--bg-subtle);
   border: 1px solid var(--border);
   font-size: 13px;
+  display: grid;
+  gap: 16px;
+}
+
+.pickup-location-banner strong {
+  display: block;
+  margin-bottom: 4px;
+}
+
+.pickup-location-banner p {
+  margin: 0;
+  color: var(--secondary);
+}
+
+.pickup-schedule-grid {
+  padding-top: 14px;
+  border-top: 1px solid var(--border);
+}
+
+.pickup-label-with-icon {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.pickup-label-with-icon .isra-icon {
+  color: var(--accent);
+}
+
+.pickup-preset-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.pickup-preset-chip {
+  border: 1px solid var(--border);
+  background: var(--bg-surface);
+  color: var(--primary);
+  font-size: 11px;
+  font-family: var(--font-mono);
+  padding: 5px 9px;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background-color 0.15s ease, color 0.15s ease;
+}
+
+.pickup-preset-chip:hover {
+  border-color: var(--accent);
+}
+
+.pickup-preset-chip.is-selected {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #ffffff;
 }
 
 .checkout-payment-note {
@@ -2430,9 +2485,75 @@ img {
   gap: 12px;
 }
 
+.account-main-column,
 .account-actions-column {
   display: grid;
   gap: 20px;
+}
+
+.account-section-title {
+  margin-top: 8px;
+  font-size: 20px;
+  letter-spacing: -0.02em;
+}
+
+.account-field-hint {
+  margin-top: 6px;
+  font-size: 12px;
+  color: var(--muted);
+  line-height: 1.45;
+}
+
+.account-email-status-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 16px;
+  margin-bottom: 18px;
+  border: 1px solid var(--border);
+  background: var(--bg-subtle);
+}
+
+.account-email-label {
+  display: block;
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--secondary);
+  font-family: var(--font-mono);
+}
+
+.account-email-value {
+  display: block;
+  margin-top: 2px;
+  font-size: 14px;
+  word-break: break-word;
+}
+
+.account-verified-badge {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  padding: 4px 8px;
+  border: 1px solid var(--success-border);
+  background: var(--success-bg);
+  color: var(--success);
+  white-space: nowrap;
+}
+
+.account-email-verify-box {
+  padding-top: 4px;
+}
+
+.account-inline-actions {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
 }
 
 .account-card-copy {

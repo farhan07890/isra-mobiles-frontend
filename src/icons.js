@@ -37,6 +37,10 @@ export const ICON_PATHS = {
     '<path d="M12 3l7 3v5c0 4.5-3 8.2-7 9.5C8 19.2 5 15.5 5 11V6l7-3z" /><path d="M9 12l2 2 4-4" />',
   sliders:
     '<path d="M4 7h16M4 17h16" /><circle cx="9" cy="7" r="2" fill="currentColor" /><circle cx="15" cy="17" r="2" fill="currentColor" />',
+  calendar:
+    '<rect x="3" y="4.5" width="18" height="16.5" rx="1" /><path d="M8 2.5v4M16 2.5v4M3 9.5h18" />',
+  clock:
+    '<circle cx="12" cy="12" r="9" /><path d="M12 7v5l3.5 2" />',
 }
 
 export function renderIconSvg(name, { size = 18, className = '' } = {}) {
