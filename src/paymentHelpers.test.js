@@ -1,6 +1,11 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { runRazorpayCheckoutFlow } from './paymentHelpers.js'
+import {
+  normalizeUpiReferenceInput,
+  renderManualUpiSection,
+  runRazorpayCheckoutFlow,
+  submitManualUpiUtr,
+} from './paymentHelpers.js'
 
 function createMockFetch(routes) {
   return async (url, options = {}) => {
@@ -289,4 +294,199 @@ test('runRazorpayCheckoutFlow handles checkout dismissal, payment failure, retry
   assert.equal(networkErrRes.ok, false)
   assert.equal(networkErrRes.outcome, 'init_error')
   assert.match(networkErrRes.error, /Network error/i)
+})
+
+test('normalizeUpiReferenceInput accepts 12-digit and alphanumeric UPI/PhonePe refs and rejects placeholders', () => {
+  assert.deepEqual(normalizeUpiReferenceInput(' 4360 1234 5678 '), {
+    valid: true,
+    value: '436012345678',
+    error: '',
+  })
+  assert.deepEqual(normalizeUpiReferenceInput('t26122615301234567890'), {
+    valid: true,
+    value: 'T26122615301234567890',
+    error: '',
+  })
+
+  for (const invalid of ['', '1234', 'PAIDNOWW', '000000000000', 'bad ref!']) {
+    assert.equal(normalizeUpiReferenceInput(invalid).valid, false)
+  }
+})
+
+test('submitManualUpiUtr posts normalized UTR with CSRF & guest token and keeps Pending Verification status', async () => {
+  let capturedRequest = null
+  const fetchMock = async (url, options = {}) => {
+    capturedRequest = { url, options }
+    if (options.body && JSON.parse(options.body).utr_number === 'DUPLICATE1234') {
+      return {
+        ok: false,
+        status: 409,
+        json: async () => ({
+          detail: 'This UPI / UTR reference has already been submitted for another order.',
+        }),
+      }
+    }
+    return {
+      ok: true,
+      status: 201,
+      json: async () => ({
+        submitted: true,
+        payment_status: 'pending_verification',
+        manual_upi_payment: {
+          reference: 'UPI-20261226-ABC12345',
+          utr_number: 'T261226153099887766',
+          status: 'pending_verification',
+        },
+        order: {
+          order_number: 'IM-20261226-XYZ123',
+          payment_status: 'pending_verification',
+        },
+      }),
+    }
+  }
+
+  const badClientCheck = await submitManualUpiUtr('IM-20261226-XYZ123', {
+    utrNumber: 'TEST1234',
+    fetchImpl: fetchMock,
+  })
+  assert.equal(badClientCheck.ok, false)
+  assert.equal(capturedRequest, null)
+
+  const okRes = await submitManualUpiUtr('IM-20261226-XYZ123', {
+    utrNumber: ' t261226153099887766 ',
+    payerNote: 'Paid via PhonePe',
+    guestToken: 'guest-tok-99',
+    csrfFn: async () => 'csrf-tok-1',
+    fetchImpl: fetchMock,
+    apiBase: '/api/payments',
+  })
+  assert.equal(okRes.ok, true)
+  assert.equal(okRes.paymentStatus, 'pending_verification')
+  assert.equal(capturedRequest.url, '/api/payments/upi-qr/submit-utr/')
+  assert.equal(capturedRequest.options.headers['X-Order-Access-Token'], 'guest-tok-99')
+  assert.equal(capturedRequest.options.headers['X-CSRFToken'], 'csrf-tok-1')
+  assert.equal(JSON.parse(capturedRequest.options.body).utr_number, 'T261226153099887766')
+
+  const dupRes = await submitManualUpiUtr('IM-20261226-XYZ123', {
+    utrNumber: 'DUPLICATE1234',
+    csrfFn: async () => 'csrf-tok-1',
+    fetchImpl: fetchMock,
+    apiBase: '/api/payments',
+  })
+  assert.equal(dupRes.ok, false)
+  assert.equal(dupRes.status, 409)
+  assert.match(dupRes.error, /already been submitted/i)
+})
+
+function createStubDomElement(tag = 'div') {
+  const listeners = new Map()
+  const attrs = new Map()
+  const el = {
+    tagName: tag.toUpperCase(),
+    id: '',
+    className: '',
+    textContent: '',
+    src: '',
+    alt: '',
+    type: '',
+    name: '',
+    value: '',
+    placeholder: '',
+    hidden: false,
+    disabled: false,
+    required: false,
+    children: [],
+    setAttribute(k, v) {
+      attrs.set(k, String(v))
+    },
+    append(...nodes) {
+      nodes.forEach((n) => {
+        if (n && typeof n === 'object') el.children.push(n)
+      })
+    },
+    addEventListener(type, fn) {
+      if (!listeners.has(type)) listeners.set(type, [])
+      listeners.get(type).push(fn)
+    },
+    async trigger(type, event = { preventDefault() {} }) {
+      for (const fn of listeners.get(type) || []) {
+        await fn(event)
+      }
+    },
+    focus() {},
+    findAll(pred, out = []) {
+      if (pred(el)) out.push(el)
+      el.children.forEach((c) => c.findAll?.(pred, out))
+      return out
+    },
+  }
+  return el
+}
+
+test('renderManualUpiSection shows merchant QR, exact payable amount, hides form once Pending Verification, and shows rejection feedback cleanly', () => {
+  const prevDoc = globalThis.document
+  globalThis.document = {
+    createElement: (tag) => createStubDomElement(tag),
+  }
+  try {
+    const nonQr = renderManualUpiSection({ payment_method: 'pay_on_delivery' })
+    assert.equal(nonQr, null)
+
+    const qrOrder = {
+      order_number: 'IM-20261226-QR01',
+      payment_method: 'upi_qr',
+      payment_status: 'pending',
+      order_status: 'pending',
+      total: '19999.00',
+    }
+    const merchantConfig = {
+      enabled: true,
+      merchant_name: 'ISRA MOBILES',
+      upi_id: 'isramobiles@ybl',
+      qr_image_url: 'https://res.cloudinary.com/demo/image/upload/isra_mobiles/payment_qr/qr.png',
+    }
+
+    const pendingPanel = renderManualUpiSection(qrOrder, {
+      merchantUpiQr: merchantConfig,
+      latestManualUpi: null,
+    })
+    const imgs = pendingPanel.findAll((el) => el.tagName === 'IMG')
+    assert.equal(imgs.length, 1)
+    assert.equal(imgs[0].src, merchantConfig.qr_image_url)
+    assert.equal(pendingPanel.findAll((el) => el.tagName === 'FORM').length, 1)
+    const vpaCodes = pendingPanel.findAll((el) => el.className === 'manual-upi-vpa-code')
+    assert.equal(vpaCodes[0].textContent, 'isramobiles@ybl')
+
+    const awaitingReviewPanel = renderManualUpiSection(
+      { ...qrOrder, payment_status: 'pending_verification' },
+      {
+        merchantUpiQr: merchantConfig,
+        latestManualUpi: {
+          reference: 'UPI-20261226-11223344',
+          utr_number: 'T261226153099887766',
+          expected_amount: '19999.00',
+          status: 'pending_verification',
+          status_display: 'Pending Verification',
+        },
+      }
+    )
+    assert.equal(awaitingReviewPanel.findAll((el) => el.tagName === 'FORM').length, 0)
+
+    const rejectedPanel = renderManualUpiSection(
+      { ...qrOrder, payment_status: 'failed' },
+      {
+        merchantUpiQr: merchantConfig,
+        latestManualUpi: {
+          reference: 'UPI-20261226-11223344',
+          utr_number: '436000001111',
+          status: 'rejected',
+          status_display: 'Rejected',
+          rejection_reason: 'UTR not found in PhonePe Business settlement.',
+        },
+      }
+    )
+    assert.equal(rejectedPanel.findAll((el) => el.tagName === 'FORM').length, 1)
+  } finally {
+    globalThis.document = prevDoc
+  }
 })

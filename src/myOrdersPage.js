@@ -18,6 +18,7 @@ import {
   setupNavbarMenu,
 } from './navbar.js'
 import { buildTrackingTimeline, getOrderStatusMeta } from './orderTracking.js'
+import { renderManualUpiSection } from './paymentHelpers.js'
 import { formatPrice, formatVariantLabel } from './productVariants.js'
 
 export function parseMyOrdersRoute(pathname = '/') {
@@ -302,8 +303,17 @@ export function renderOrderDetail(container, order) {
   orderStatusPill.className = `confirmation-status-pill is-tone-${statusMeta.tone}`
   orderStatusPill.textContent = `Order Status: ${statusMeta.label}`
 
+  const paymentStatusBadgeClass =
+    order.payment_status === 'paid'
+      ? 'confirmation-status-pill is-tone-success'
+      : order.payment_status === 'failed'
+        ? 'confirmation-status-pill is-tone-danger'
+        : order.payment_status === 'pending_verification'
+          ? 'confirmation-status-pill is-tone-active'
+          : 'confirmation-status-pill'
+
   const paymentStatusPill = document.createElement('span')
-  paymentStatusPill.className = 'confirmation-status-pill'
+  paymentStatusPill.className = paymentStatusBadgeClass
   paymentStatusPill.textContent = `Payment Status: ${order.payment_status_display || order.payment_status}`
 
   statusRow.append(orderStatusPill, paymentStatusPill)
@@ -576,12 +586,29 @@ export function renderOrderDetail(container, order) {
   backOrdersBtn.textContent = '← Back to My Orders'
   actions.append(backOrdersBtn)
 
+  const manualUpiSection = renderManualUpiSection(order, {
+    merchantUpiQr: order.merchant_upi_qr || null,
+    latestManualUpi: order.latest_manual_upi || null,
+    onOrderUpdated: (res) => {
+      if (res?.order) {
+        renderOrderDetail(container, {
+          ...order,
+          ...res.order,
+          status_history: res.order.status_history || order.status_history,
+          merchant_upi_qr: res.merchantUpiQr || order.merchant_upi_qr,
+          latest_manual_upi: res.manualUpiPayment || order.latest_manual_upi,
+        })
+      }
+    },
+  })
+
   card.append(
     header,
     timelineSection,
     detailsGrid,
     itemsSection,
     totals,
+    ...(manualUpiSection ? [manualUpiSection] : []),
     actions
   )
   container.append(card)

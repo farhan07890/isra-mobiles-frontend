@@ -230,7 +230,13 @@ export function renderCheckoutPage(root, initialConfig = null) {
       initialConfig?.delivery_charge_configured
     ),
     online_payment_enabled: Boolean(initialConfig?.online_payment_enabled),
+    online_payment_mode: initialConfig?.online_payment_mode || 'test',
     payment_currency: initialConfig?.payment_currency || 'INR',
+    upi_qr_enabled: Boolean(initialConfig?.upi_qr_enabled),
+    upi_qr_merchant_name: initialConfig?.upi_qr_merchant_name || '',
+    upi_qr_vpa: initialConfig?.upi_qr_vpa || '',
+    upi_qr_image_url: initialConfig?.upi_qr_image_url || '',
+    upi_qr_instructions: initialConfig?.upi_qr_instructions || '',
   }
 
   root.replaceChildren()
@@ -420,7 +426,13 @@ export function renderCheckoutPage(root, initialConfig = null) {
       <span class="eyebrow">03 · PAYMENT & CONFIRMATION</span>
       <h2>Payment Method</h2>
 
-      <div class="fulfilment-options" role="radiogroup" aria-label="Payment method">
+      <div class="fulfilment-options payment-method-options" role="radiogroup" aria-label="Payment method">
+        <label class="fulfilment-option" data-payment-card="upi_qr">
+          <input type="radio" name="payment_method" value="upi_qr" />
+          <span class="fulfilment-option-title">PhonePe / UPI QR</span>
+          <span class="fulfilment-option-desc" id="upiQrOptionDesc">Scan QR &amp; submit UTR (Manual verification)</span>
+        </label>
+
         <label class="fulfilment-option" data-payment-card="razorpay">
           <input type="radio" name="payment_method" value="razorpay" />
           <span class="fulfilment-option-title">Pay Online (Razorpay)</span>
@@ -529,8 +541,10 @@ export function renderCheckoutPage(root, initialConfig = null) {
   const errorBanner = form.querySelector('#checkoutErrorBanner')
   const submitButton = form.querySelector('#placeOrderButton')
   const razorpayRadio = form.querySelector('input[name="payment_method"][value="razorpay"]')
+  const upiQrRadio = form.querySelector('input[name="payment_method"][value="upi_qr"]')
   const podRadio = form.querySelector('input[name="payment_method"][value="pay_on_delivery"]')
   const razorpayOptionDesc = form.querySelector('#razorpayOptionDesc')
+  const upiQrOptionDesc = form.querySelector('#upiQrOptionDesc')
   const payableSummaryEl = form.querySelector('#checkoutPayableSummary')
 
   let checkoutBlockedByStock = false
@@ -621,15 +635,32 @@ export function renderCheckoutPage(root, initialConfig = null) {
       deliveryNote.textContent = 'Includes configured delivery charge.'
     }
 
+    if (upiQrRadio) {
+      upiQrRadio.disabled = !configState.upi_qr_enabled
+      if (!configState.upi_qr_enabled && upiQrRadio.checked && podRadio) {
+        podRadio.checked = true
+      }
+      if (upiQrOptionDesc) {
+        upiQrOptionDesc.textContent = configState.upi_qr_enabled
+          ? 'Scan merchant PhonePe QR & submit UTR (Admin verifies before dispatch)'
+          : 'Currently unavailable (Merchant QR not active)'
+      }
+    }
+
     if (razorpayRadio) {
       razorpayRadio.disabled = !configState.online_payment_enabled
       if (!configState.online_payment_enabled && razorpayRadio.checked && podRadio) {
         podRadio.checked = true
       }
       if (razorpayOptionDesc) {
-        razorpayOptionDesc.textContent = configState.online_payment_enabled
-          ? 'UPI, Cards & Netbanking (Test Mode)'
-          : 'Online payment unavailable right now'
+        if (!configState.online_payment_enabled) {
+          razorpayOptionDesc.textContent = 'Online payment unavailable right now'
+        } else {
+          razorpayOptionDesc.textContent =
+            configState.online_payment_mode === 'live'
+              ? 'UPI, Cards & Netbanking (Secured by Razorpay)'
+              : 'UPI, Cards & Netbanking (Test Mode)'
+        }
       }
     }
 
@@ -641,7 +672,8 @@ export function renderCheckoutPage(root, initialConfig = null) {
       )
       card.classList.toggle(
         'is-disabled',
-        card.dataset.paymentCard === 'razorpay' && !configState.online_payment_enabled
+        (card.dataset.paymentCard === 'razorpay' && !configState.online_payment_enabled) ||
+          (card.dataset.paymentCard === 'upi_qr' && !configState.upi_qr_enabled)
       )
     })
 
@@ -649,13 +681,19 @@ export function renderCheckoutPage(root, initialConfig = null) {
       payableSummaryEl.textContent =
         paymentMethod === 'razorpay'
           ? `Payable online via Razorpay: ${formatPrice(totals.total)}. Payment is verified on the server before marking Paid.`
-          : `Payable amount: ${formatPrice(totals.total)} (Payment Status: Pending on order creation).`
+          : paymentMethod === 'upi_qr'
+            ? `Payable via PhonePe / UPI QR: ${formatPrice(totals.total)}. Your order stays Pending Verification until confirmed against our merchant statement.`
+            : `Payable amount: ${formatPrice(totals.total)} (Payment Status: Pending on order creation).`
     }
 
     if (!checkoutBlockedByStock) {
       submitButton.disabled = false
       submitButton.textContent =
-        paymentMethod === 'razorpay' ? 'Place Order & Pay Online' : 'Place Order'
+        paymentMethod === 'razorpay'
+          ? 'Place Order & Pay Online'
+          : paymentMethod === 'upi_qr'
+            ? 'Place Order & View UPI QR'
+            : 'Place Order'
     }
   }
 
@@ -770,7 +808,9 @@ export function renderCheckoutPage(root, initialConfig = null) {
         submitButton.textContent =
           validation.sanitized.payment_method === 'razorpay'
             ? 'Place Order & Pay Online'
-            : 'Place Order'
+            : validation.sanitized.payment_method === 'upi_qr'
+              ? 'Place Order & View UPI QR'
+              : 'Place Order'
         return
       }
 
@@ -795,7 +835,9 @@ export function renderCheckoutPage(root, initialConfig = null) {
       submitButton.textContent =
         validation.sanitized.payment_method === 'razorpay'
           ? 'Place Order & Pay Online'
-          : 'Place Order'
+          : validation.sanitized.payment_method === 'upi_qr'
+            ? 'Place Order & View UPI QR'
+            : 'Place Order'
     }
   })
 
@@ -896,7 +938,14 @@ export function renderCheckoutPage(root, initialConfig = null) {
       configState.online_payment_enabled = Boolean(
         newConfig.online_payment_enabled
       )
+      configState.online_payment_mode =
+        newConfig.online_payment_mode || 'test'
       configState.payment_currency = newConfig.payment_currency || 'INR'
+      configState.upi_qr_enabled = Boolean(newConfig.upi_qr_enabled)
+      configState.upi_qr_merchant_name = newConfig.upi_qr_merchant_name || ''
+      configState.upi_qr_vpa = newConfig.upi_qr_vpa || ''
+      configState.upi_qr_image_url = newConfig.upi_qr_image_url || ''
+      configState.upi_qr_instructions = newConfig.upi_qr_instructions || ''
       syncFulfilmentAndSummary()
     },
   }

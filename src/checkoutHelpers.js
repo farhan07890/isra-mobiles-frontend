@@ -172,7 +172,11 @@ export function validateCheckoutForm(rawData, options = {}) {
   }
 
   const paymentMethod =
-    data.payment_method === 'razorpay' ? 'razorpay' : 'pay_on_delivery'
+    data.payment_method === 'razorpay'
+      ? 'razorpay'
+      : data.payment_method === 'upi_qr'
+        ? 'upi_qr'
+        : 'pay_on_delivery'
 
   return {
     valid: Object.keys(errors).length === 0,

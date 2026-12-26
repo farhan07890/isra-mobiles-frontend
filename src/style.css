@@ -2670,6 +2670,168 @@ img {
   margin-top: 20px;
 }
 
+.payment-method-options {
+  grid-template-columns: repeat(auto-fit, minmax(195px, 1fr));
+}
+
+.manual-upi-panel {
+  margin-top: 24px;
+  padding: 22px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-canvas);
+}
+
+.manual-upi-panel h2 {
+  margin-top: 6px;
+  font-size: 20px;
+  letter-spacing: -0.02em;
+}
+
+.manual-upi-amount-bar {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  padding: 14px 16px;
+  margin: 14px 0 18px;
+  border: 1px solid var(--border);
+  background: var(--bg-surface);
+}
+
+.manual-upi-meta-label {
+  display: block;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--secondary);
+}
+
+.manual-upi-amount-bar strong {
+  display: block;
+  margin-top: 4px;
+  font-family: var(--font-mono);
+  font-size: 16px;
+}
+
+.manual-upi-submission-card {
+  padding: 14px 16px;
+  margin-bottom: 18px;
+  border: 1px solid var(--border);
+  background: var(--bg-surface);
+  display: grid;
+  gap: 6px;
+}
+
+.manual-upi-submission-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.manual-upi-submission-detail {
+  font-size: 13px;
+  color: var(--secondary);
+  font-family: var(--font-mono);
+}
+
+.manual-upi-rejection-note {
+  font-size: 13px;
+  color: var(--danger);
+}
+
+.manual-upi-grid {
+  display: grid;
+  grid-template-columns: minmax(220px, 0.95fr) minmax(0, 1.15fr);
+  gap: 20px;
+  align-items: start;
+}
+
+.manual-upi-qr-card {
+  padding: 18px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  display: grid;
+  gap: 12px;
+  justify-items: center;
+  text-align: center;
+}
+
+.manual-upi-qr-image {
+  width: min(220px, 100%);
+  height: auto;
+  aspect-ratio: 1 / 1;
+  object-fit: contain;
+  border: 1px solid var(--border);
+  background: #ffffff;
+  padding: 8px;
+}
+
+.manual-upi-qr-fallback {
+  font-size: 13px;
+  color: var(--warning);
+}
+
+.manual-upi-merchant-name {
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.manual-upi-vpa-row {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  background: var(--bg-subtle);
+  text-align: left;
+  flex-wrap: wrap;
+}
+
+.manual-upi-vpa-code {
+  display: block;
+  margin-top: 2px;
+  font-family: var(--font-mono);
+  font-size: 13px;
+  font-weight: 600;
+  word-break: break-all;
+}
+
+.manual-upi-copy-btn {
+  min-height: 34px;
+  padding: 0 12px;
+  font-size: 12px;
+}
+
+.manual-upi-tip {
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--muted);
+  text-align: left;
+}
+
+.manual-upi-utr-form {
+  padding: 18px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  display: grid;
+  gap: 14px;
+}
+
+.manual-upi-utr-form h3 {
+  font-size: 16px;
+}
+
+.manual-upi-instructions {
+  font-size: 13px;
+  color: var(--secondary);
+  line-height: 1.5;
+}
+
 /* ==========================================================================
    CONFIRMATION, AUTH, ACCOUNT, MY ORDERS & TRACKING
    ========================================================================== */
@@ -3728,6 +3890,8 @@ img {
   .assurances-grid,
   .checkout-form-grid,
   .fulfilment-options,
+  .manual-upi-grid,
+  .manual-upi-amount-bar,
   .confirmation-details-grid,
   .editorial-pillars,
   .search-results-grid,

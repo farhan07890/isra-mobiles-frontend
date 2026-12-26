@@ -161,4 +161,18 @@ test('buildOrderPayload sends only product_id, variant_id, and quantity without 
   )
   assert.equal(onlineValidated.valid, true)
   assert.equal(onlineValidated.sanitized.payment_method, 'razorpay')
+
+  const upiQrValidated = validateCheckoutForm(
+    {
+      customer_name: 'Amina',
+      customer_mobile: '9876543210',
+      fulfilment_method: 'store_pickup',
+      payment_method: 'upi_qr',
+      pickup_date: '2026-12-27',
+      pickup_time: '15:30',
+    },
+    { todayIso: '2026-12-26' }
+  )
+  assert.equal(upiQrValidated.valid, true)
+  assert.equal(upiQrValidated.sanitized.payment_method, 'upi_qr')
 })

@@ -10,7 +10,9 @@ import {
 import { renderSiteFooter, renderSubpageHeader, setupNavbarMenu } from './navbar.js'
 import {
   fetchOrderPaymentStatus,
+  renderManualUpiSection,
   runRazorpayCheckoutFlow,
+  submitManualUpiUtr,
 } from './paymentHelpers.js'
 import { formatPrice, formatVariantLabel } from './productVariants.js'
 
@@ -65,7 +67,10 @@ export function renderOrderConfirmation(
   order,
   {
     onlinePaymentEnabled = false,
+    merchantUpiQr = null,
+    latestManualUpi = null,
     runCheckoutFlow = runRazorpayCheckoutFlow,
+    submitManualUpiFn = submitManualUpiUtr,
   } = {}
 ) {
   if (!container) {
@@ -131,7 +136,13 @@ export function renderOrderConfirmation(
   const paymentStatusPill = document.createElement('span')
   const payStatus = String(order.payment_status || 'pending').toLowerCase()
   const payTone =
-    payStatus === 'paid' ? 'success' : payStatus === 'failed' ? 'danger' : 'neutral'
+    payStatus === 'paid'
+      ? 'success'
+      : payStatus === 'failed'
+        ? 'danger'
+        : payStatus === 'pending_verification'
+          ? 'active'
+          : 'neutral'
   paymentStatusPill.className = `confirmation-status-pill is-tone-${payTone}`
   paymentStatusPill.textContent = `Payment Status: ${order.payment_status_display || order.payment_status}`
 
@@ -355,6 +366,35 @@ export function renderOrderConfirmation(
   actions.append(continueBtn)
 
   card.append(header, detailsGrid, itemsSection, totals)
+
+  const manualUpiSection = renderManualUpiSection(order, {
+    merchantUpiQr: merchantUpiQr || order.merchant_upi_qr || null,
+    latestManualUpi: latestManualUpi || order.latest_manual_upi || null,
+    guestToken: order.guest_access_token || '',
+    submitFn: submitManualUpiFn,
+    onOrderUpdated: (res) => {
+      const updatedOrder = res?.order || order
+      const merged = {
+        ...updatedOrder,
+        ...(order.guest_access_token
+          ? { guest_access_token: order.guest_access_token }
+          : {}),
+      }
+      saveConfirmedOrder(merged)
+      renderOrderConfirmation(container, merged, {
+        onlinePaymentEnabled,
+        merchantUpiQr: res?.merchantUpiQr || merchantUpiQr || merged.merchant_upi_qr,
+        latestManualUpi:
+          res?.manualUpiPayment || merged.latest_manual_upi || null,
+        runCheckoutFlow,
+        submitManualUpiFn,
+      })
+    },
+  })
+  if (manualUpiSection) {
+    card.append(manualUpiSection)
+  }
+
   if (paymentFeedbackBox) {
     card.append(paymentFeedbackBox)
   }
@@ -405,6 +445,9 @@ if (typeof document !== 'undefined') {
           saveConfirmedOrder(merged)
           renderOrderConfirmation(content, merged, {
             onlinePaymentEnabled: Boolean(res.data.online_payment_enabled),
+            merchantUpiQr: res.data.merchant_upi_qr || merged.merchant_upi_qr || null,
+            latestManualUpi:
+              res.data.latest_manual_upi || merged.latest_manual_upi || null,
           })
         }
       })
