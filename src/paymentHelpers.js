@@ -600,22 +600,29 @@ export async function submitManualUpiUtr(
     )
 
     if (!response.ok) {
+      const isExpired =
+        response.status === 410 || data?.code === 'order_payment_expired'
       return {
         ok: false,
         status: response.status,
+        expired: isExpired,
+        code: data?.code || '',
         error: parseErrorDetail(
           data,
           'Unable to submit payment reference right now. Please double-check and try again.'
         ),
-        manualUpiPayment: null,
-        merchantUpiQr: null,
-        order: null,
+        paymentStatus: data?.payment_status || '',
+        manualUpiPayment: data?.manual_upi_payment || null,
+        merchantUpiQr: data?.merchant_upi_qr || null,
+        order: data?.order || null,
       }
     }
 
     return {
       ok: true,
       status: response.status,
+      expired: false,
+      code: '',
       error: '',
       paymentStatus: data?.payment_status || '',
       manualUpiPayment: data?.manual_upi_payment || null,
@@ -626,6 +633,8 @@ export async function submitManualUpiUtr(
     return {
       ok: false,
       status: 0,
+      expired: false,
+      code: '',
       error:
         'Network error while submitting your payment reference. Please check your connection and try again.',
       manualUpiPayment: null,
@@ -667,10 +676,14 @@ export function renderManualUpiSection(
   heading.textContent =
     payStatus === 'paid'
       ? 'UPI Payment Verified'
-      : submission?.status === 'pending_verification' ||
-          payStatus === 'pending_verification'
-        ? 'Payment Reference Submitted (Pending Verification)'
-        : 'Pay via PhonePe / UPI Merchant QR'
+      : submission?.status === 'needs_recovery'
+        ? 'Late Payment Reference Under Manual Review'
+        : submission?.status === 'recovery_resolved'
+          ? 'Late Payment Recovery Resolved'
+          : submission?.status === 'pending_verification' ||
+              payStatus === 'pending_verification'
+            ? 'Payment Reference Submitted (Pending Verification)'
+            : 'Pay via PhonePe / UPI Merchant QR'
 
   const banner = document.createElement('div')
   banner.setAttribute('role', 'status')
@@ -678,6 +691,12 @@ export function renderManualUpiSection(
     banner.className = 'payment-status-banner is-state-captured'
     banner.textContent =
       'Payment verified against our merchant statement and marked Paid. Your order can now proceed to confirmation and fulfilment.'
+  } else if (submission?.status === 'needs_recovery') {
+    banner.className = 'payment-status-banner is-state-expired'
+    banner.textContent = `Reference ${submission?.utr_number || ''} was received after this order expired or was cancelled, so reserved stock was released. It has been flagged for manual recovery review by ISRA MOBILES — if payment was debited, our team will verify it and arrange a refund or replacement order.`
+  } else if (submission?.status === 'recovery_resolved') {
+    banner.className = 'payment-status-banner is-state-info'
+    banner.textContent = `Late payment recovery for reference ${submission?.utr_number || ''} has been reviewed and resolved by ISRA MOBILES.`
   } else if (orderStatus === 'cancelled') {
     banner.className = 'payment-status-banner is-state-expired'
     banner.textContent =
@@ -733,7 +752,7 @@ export function renderManualUpiSection(
     badge.className = `confirmation-status-pill is-tone-${
       submission.status === 'verified'
         ? 'success'
-        : submission.status === 'rejected'
+        : submission.status === 'rejected' || submission.status === 'needs_recovery'
           ? 'danger'
           : submission.status === 'pending_verification'
             ? 'active'
@@ -765,7 +784,9 @@ export function renderManualUpiSection(
   const canSubmitUtr =
     payStatus !== 'paid' &&
     orderStatus !== 'cancelled' &&
-    submission?.status !== 'pending_verification'
+    submission?.status !== 'pending_verification' &&
+    submission?.status !== 'needs_recovery' &&
+    submission?.status !== 'recovery_resolved'
 
   if (canSubmitUtr) {
     const payGrid = document.createElement('div')
@@ -926,6 +947,9 @@ export function renderManualUpiSection(
         submitBtn.textContent = 'Submit Reference for Verification'
         errorEl.hidden = false
         errorEl.textContent = res.error
+        if (res.expired && res.order && typeof onOrderUpdated === 'function') {
+          onOrderUpdated(res)
+        }
         return
       }
 

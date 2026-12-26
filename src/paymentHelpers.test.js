@@ -486,7 +486,80 @@ test('renderManualUpiSection shows merchant QR, exact payable amount, hides form
       }
     )
     assert.equal(rejectedPanel.findAll((el) => el.tagName === 'FORM').length, 1)
+
+    const recoveryPanel = renderManualUpiSection(
+      { ...qrOrder, order_status: 'cancelled' },
+      {
+        merchantUpiQr: merchantConfig,
+        latestManualUpi: {
+          reference: 'UPI-20261226-99887766',
+          utr_number: '436099887766',
+          status: 'needs_recovery',
+          status_display: 'Late Payment (Recovery Needed)',
+        },
+      }
+    )
+    assert.equal(recoveryPanel.findAll((el) => el.tagName === 'FORM').length, 0)
+    const recoveryBanner = recoveryPanel.findAll(
+      (el) => el.className === 'payment-status-banner is-state-expired'
+    )
+    assert.equal(recoveryBanner.length, 1)
+    assert.match(recoveryBanner[0].textContent, /manual recovery review/i)
+
+    const resolvedPanel = renderManualUpiSection(
+      { ...qrOrder, order_status: 'cancelled' },
+      {
+        merchantUpiQr: merchantConfig,
+        latestManualUpi: {
+          reference: 'UPI-20261226-99887766',
+          utr_number: '436099887766',
+          status: 'recovery_resolved',
+          status_display: 'Late Payment Recovery Resolved',
+        },
+      }
+    )
+    assert.equal(resolvedPanel.findAll((el) => el.tagName === 'FORM').length, 0)
+    const resolvedBanner = resolvedPanel.findAll(
+      (el) => el.className === 'payment-status-banner is-state-info'
+    )
+    assert.equal(resolvedBanner.length, 1)
+    assert.match(resolvedBanner[0].textContent, /resolved/i)
   } finally {
     globalThis.document = prevDoc
   }
+})
+
+test('submitManualUpiUtr propagates HTTP 410 expired recovery payload cleanly', async () => {
+  const result = await submitManualUpiUtr('IM-20261226-EXP1', {
+    utrNumber: '436088887777',
+    guestToken: 'guest-tok-1',
+    csrfFn: async () => 'csrf-tok',
+    fetchImpl: async () => ({
+      ok: false,
+      status: 410,
+      async json() {
+        return {
+          code: 'order_payment_expired',
+          detail: 'Payment window expired; late reference flagged for manual recovery.',
+          manual_upi_payment: {
+            reference: 'UPI-20261226-EXP1',
+            utr_number: '436088887777',
+            status: 'needs_recovery',
+          },
+          order: {
+            order_number: 'IM-20261226-EXP1',
+            order_status: 'cancelled',
+            payment_status: 'pending',
+          },
+        }
+      },
+    }),
+  })
+
+  assert.equal(result.ok, false)
+  assert.equal(result.status, 410)
+  assert.equal(result.expired, true)
+  assert.equal(result.code, 'order_payment_expired')
+  assert.equal(result.manualUpiPayment?.status, 'needs_recovery')
+  assert.equal(result.order?.order_status, 'cancelled')
 })
