@@ -187,7 +187,7 @@ test('syncNavbarNotifications mounts bell when authenticated, tracks unread coun
   // Logged-in customer mounts bell & fetches unread count
   const wrap = syncNavbarNotifications(
     root,
-    { mobile_number: '9876543210' },
+    { email: 'customer@gmail.com', mobile_number: '' },
     {
       fetchUnreadFn: async () => {
         unreadCalls += 1

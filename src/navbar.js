@@ -194,7 +194,7 @@ export function renderSiteFooter() {
           <p class="footer-store-location" id="footerStoreLocation">
             Store pickup location appears here once configured.
           </p>
-          <a href="/login/">OTP Customer Sign In</a>
+          <a href="/login/">Email OTP Sign In</a>
           <a href="/#repair-studio">Walk-In Bench Overview</a>
         </div>
       </div>

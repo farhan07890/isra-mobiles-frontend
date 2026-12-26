@@ -2,20 +2,18 @@ import './style.css'
 import {
   buildLoginRedirectUrl,
   extractApiError,
-  fetchCurrentCustomer,
   initAuthNavbar,
   logoutCustomer,
-  updateCustomerEmail,
+  updateCustomerMobile,
 } from './auth.js'
 import { initCartSync } from './cart.js'
+import { normalizeIndianMobile } from './checkoutHelpers.js'
 import {
   renderAccountSectionNav,
   renderSiteFooter,
   renderSubpageHeader,
   setupNavbarMenu,
 } from './navbar.js'
-
-const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 
 function formatMemberDate(isoString) {
   if (!isoString) return ''
@@ -33,7 +31,7 @@ export function renderAccountPage(container, customer) {
     return
   }
 
-  if (!customer || !customer.mobile_number) {
+  if (!customer || (!customer.email && !customer.mobile_number)) {
     if (typeof globalThis.window !== 'undefined') {
       globalThis.window.location.href = buildLoginRedirectUrl('/account/')
     }
@@ -62,7 +60,7 @@ export function renderAccountPage(container, customer) {
     <span class="eyebrow">CUSTOMER ACCOUNT</span>
     <h1>My Account</h1>
     <p class="account-member-meta">
-      ${memberSince ? `Member since ${memberSince}` : 'Verified mobile account'}
+      ${memberSince ? `Member since ${memberSince}` : 'Verified email account'}
     </p>
 
     <dl class="account-details-list">
@@ -71,30 +69,35 @@ export function renderAccountPage(container, customer) {
         <dd id="accountCustomerName"></dd>
       </div>
       <div class="account-detail-item">
-        <dt>Registered Mobile</dt>
-        <dd id="accountCustomerMobile"></dd>
+        <dt>Verified Email</dt>
+        <dd id="accountCustomerEmailDisplay"></dd>
       </div>
       <div class="account-detail-item">
-        <dt>Email Address</dt>
-        <dd id="accountCustomerEmailDisplay"></dd>
+        <dt>Contact Mobile</dt>
+        <dd id="accountCustomerMobile"></dd>
       </div>
     </dl>
 
     <div id="accountMessageBanner" class="auth-message" role="status" aria-live="polite" hidden></div>
 
-    <form id="accountEmailForm" class="account-email-form" novalidate>
+    <form id="accountMobileForm" class="account-email-form" novalidate>
       <div class="form-field">
-        <label for="accountEmailInput">Add or Update Optional Email</label>
-        <input
-          id="accountEmailInput"
-          name="email"
-          type="email"
-          autocomplete="email"
-          placeholder="Optional — enter your email address"
-        />
+        <label for="accountMobileInput">Contact Mobile Number (Optional for account, required when ordering)</label>
+        <div class="mobile-input-group">
+          <span class="country-code-prefix" aria-hidden="true">+91</span>
+          <input
+            id="accountMobileInput"
+            name="mobile_number"
+            type="tel"
+            inputmode="numeric"
+            autocomplete="tel-national"
+            maxlength="14"
+            placeholder="10-digit mobile number"
+          />
+        </div>
       </div>
-      <button type="submit" id="saveAccountEmailBtn" class="button button-dark">
-        Save Email
+      <button type="submit" id="saveAccountMobileBtn" class="button button-dark">
+        Save Mobile Number
       </button>
     </form>
   `
@@ -102,14 +105,16 @@ export function renderAccountPage(container, customer) {
   const nameEl = profileCard.querySelector('#accountCustomerName')
   nameEl.textContent = displayName || 'Not provided yet'
 
-  const mobileEl = profileCard.querySelector('#accountCustomerMobile')
-  mobileEl.textContent = `+91 ${currentCustomer.mobile_number}`
-
   const emailDisplayEl = profileCard.querySelector('#accountCustomerEmailDisplay')
-  emailDisplayEl.textContent = currentCustomer.email || 'Not added (optional)'
+  emailDisplayEl.textContent = currentCustomer.email || 'Not linked'
 
-  const emailInput = profileCard.querySelector('#accountEmailInput')
-  emailInput.value = currentCustomer.email || ''
+  const mobileEl = profileCard.querySelector('#accountCustomerMobile')
+  mobileEl.textContent = currentCustomer.mobile_number
+    ? `+91 ${currentCustomer.mobile_number}`
+    : 'Not saved yet (required at checkout)'
+
+  const mobileInput = profileCard.querySelector('#accountMobileInput')
+  mobileInput.value = currentCustomer.mobile_number || ''
 
   const sideColumn = document.createElement('aside')
   sideColumn.className = 'account-actions-column'
@@ -148,8 +153,8 @@ export function renderAccountPage(container, customer) {
   container.append(layout)
 
   const messageBanner = profileCard.querySelector('#accountMessageBanner')
-  const emailForm = profileCard.querySelector('#accountEmailForm')
-  const saveBtn = profileCard.querySelector('#saveAccountEmailBtn')
+  const mobileForm = profileCard.querySelector('#accountMobileForm')
+  const saveBtn = profileCard.querySelector('#saveAccountMobileBtn')
   const logoutBtn = sessionCard.querySelector('#accountLogoutButton')
 
   function showMessage(message, isError = false) {
@@ -165,15 +170,20 @@ export function renderAccountPage(container, customer) {
     messageBanner.classList.toggle('is-success', !isError)
   }
 
-  emailForm.addEventListener('submit', async (event) => {
+  mobileForm.addEventListener('submit', async (event) => {
     event.preventDefault()
     if (isSubmitting) return
     showMessage('')
 
-    const email = emailInput.value.trim()
-    if (email && !EMAIL_REGEX.test(email)) {
-      showMessage('Enter a valid email address or leave it blank.', true)
-      return
+    const rawMobile = mobileInput.value.trim()
+    let normalizedValue = ''
+    if (rawMobile) {
+      const check = normalizeIndianMobile(rawMobile)
+      if (!check.valid) {
+        showMessage(check.error, true)
+        return
+      }
+      normalizedValue = check.value
     }
 
     isSubmitting = true
@@ -181,24 +191,28 @@ export function renderAccountPage(container, customer) {
     saveBtn.textContent = 'Saving...'
 
     try {
-      const result = await updateCustomerEmail(email)
+      const result = await updateCustomerMobile(normalizedValue)
       if (!result.ok) {
         if (result.status === 401 || result.status === 403) {
           window.location.href = buildLoginRedirectUrl('/account/')
           return
         }
         showMessage(
-          extractApiError(result.data, 'Unable to update email address.'),
+          extractApiError(result.data, 'Unable to update mobile number.'),
           true
         )
         return
       }
 
       currentCustomer = result.data
-      emailDisplayEl.textContent = currentCustomer.email || 'Not added (optional)'
-      emailInput.value = currentCustomer.email || ''
+      mobileEl.textContent = currentCustomer.mobile_number
+        ? `+91 ${currentCustomer.mobile_number}`
+        : 'Not saved yet (required at checkout)'
+      mobileInput.value = currentCustomer.mobile_number || ''
       showMessage(
-        email ? 'Email address saved.' : 'Optional email address cleared.',
+        normalizedValue
+          ? 'Contact mobile number saved.'
+          : 'Saved mobile number cleared.',
         false
       )
     } catch {
@@ -206,7 +220,7 @@ export function renderAccountPage(container, customer) {
     } finally {
       isSubmitting = false
       saveBtn.disabled = false
-      saveBtn.textContent = 'Save Email'
+      saveBtn.textContent = 'Save Mobile Number'
     }
   })
 

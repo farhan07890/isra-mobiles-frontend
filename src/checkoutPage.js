@@ -253,7 +253,7 @@ export function renderCheckoutPage(root, initialConfig = null) {
       <span class="eyebrow">01 · CONTACT DETAILS</span>
       <h2>Customer Information</h2>
       <p id="checkoutAuthBanner" class="checkout-auth-banner">
-        Checking out as guest. <a href="/login/?next=/checkout/" class="text-link">Login with mobile OTP (optional)</a>
+        Checking out as guest. <a href="/login/?next=/checkout/" class="text-link">Login with email OTP (optional)</a>
       </p>
 
       <div class="checkout-form-grid">
@@ -760,14 +760,17 @@ export function renderCheckoutPage(root, initialConfig = null) {
       const emailInput = form.querySelector('#customer_email')
       if (!banner) return
 
-      if (customer && customer.mobile_number) {
+      if (customer && (customer.email || customer.mobile_number)) {
+        const identityText = customer.email
+          ? customer.email
+          : `+91 ${customer.mobile_number}`
         banner.replaceChildren()
         banner.append(
-          `Signed in as +91 ${customer.mobile_number}. This order will be linked to your account.`
+          `Signed in as ${identityText}. This order will be linked to your account.`
         )
         banner.classList.add('is-authenticated')
 
-        if (mobileInput && !mobileInput.value.trim()) {
+        if (mobileInput && !mobileInput.value.trim() && customer.mobile_number) {
           mobileInput.value = customer.mobile_number
         }
         if (emailInput && !emailInput.value.trim() && customer.email) {

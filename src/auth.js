@@ -160,7 +160,9 @@ export async function fetchCurrentCustomer({ force = false } = {}) {
         method: 'GET',
       })
       const customer =
-        result.ok && result.data && result.data.mobile_number
+        result.ok &&
+        result.data &&
+        (result.data.email || result.data.mobile_number)
           ? result.data
           : null
       hasResolvedCustomer = true
@@ -178,17 +180,17 @@ export async function fetchCurrentCustomer({ force = false } = {}) {
   return inFlightCustomerPromise
 }
 
-export async function requestOtp(mobileNumber) {
+export async function requestOtp(email) {
   return apiJsonRequest(`${AUTH_API_BASE}/request-otp/`, {
     method: 'POST',
-    body: JSON.stringify({ mobile_number: mobileNumber }),
+    body: JSON.stringify({ email }),
   })
 }
 
-export async function verifyOtp(mobileNumber, otp) {
+export async function verifyOtp(email, otp) {
   const result = await apiJsonRequest(`${AUTH_API_BASE}/verify-otp/`, {
     method: 'POST',
-    body: JSON.stringify({ mobile_number: mobileNumber, otp }),
+    body: JSON.stringify({ email, otp }),
   })
   if (result.ok) {
     cachedCsrfToken = ''
@@ -208,10 +210,10 @@ export async function logoutCustomer() {
   return result
 }
 
-export async function updateCustomerEmail(email) {
+export async function updateCustomerMobile(mobileNumber) {
   const result = await apiJsonRequest(`${AUTH_API_BASE}/me/`, {
     method: 'PATCH',
-    body: JSON.stringify({ email }),
+    body: JSON.stringify({ mobile_number: mobileNumber }),
   })
   if (result.ok) {
     setCachedCustomer(result.data)
@@ -243,11 +245,12 @@ export function applyNavbarAuthState(root, customer) {
     return
   }
 
-  if (customer && customer.mobile_number) {
+  if (customer && (customer.email || customer.mobile_number)) {
+    const identityLabel = customer.email || `+91 ${customer.mobile_number}`
     authLink.textContent = 'My Account'
     authLink.href = '/account/'
     authLink.classList.add('is-authenticated')
-    authLink.setAttribute('aria-label', `My Account (+91 ${customer.mobile_number})`)
+    authLink.setAttribute('aria-label', `My Account (${identityLabel})`)
   } else {
     const currentPath =
       typeof globalThis.window !== 'undefined'
@@ -256,7 +259,7 @@ export function applyNavbarAuthState(root, customer) {
     authLink.textContent = 'Login'
     authLink.href = buildLoginRedirectUrl(currentPath)
     authLink.classList.remove('is-authenticated')
-    authLink.setAttribute('aria-label', 'Login with mobile OTP')
+    authLink.setAttribute('aria-label', 'Login with email OTP')
   }
 
   syncNavbarNotifications(root, customer)

@@ -293,7 +293,7 @@ export function syncNavbarNotifications(
 
   const existingWrap = navActions.querySelector('.notif-bell-wrap')
 
-  if (!customer || !customer.mobile_number) {
+  if (!customer || (!customer.email && !customer.mobile_number)) {
     if (existingWrap) {
       existingWrap.remove()
     }

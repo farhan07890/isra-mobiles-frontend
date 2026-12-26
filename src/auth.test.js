@@ -7,8 +7,11 @@ import {
   fetchCurrentCustomer,
   getCsrfToken,
   readCookie,
+  requestOtp,
   resetAuthCache,
   resolveSafeRedirect,
+  updateCustomerMobile,
+  verifyOtp,
 } from './auth.js'
 
 test('resolveSafeRedirect and buildLoginRedirectUrl prevent open redirects', () => {
@@ -31,6 +34,10 @@ test('resolveSafeRedirect and buildLoginRedirectUrl prevent open redirects', () 
 
 test('extractApiError picks detail or first field error cleanly', () => {
   assert.equal(extractApiError({ detail: 'Invalid OTP.' }, 'Fallback'), 'Invalid OTP.')
+  assert.equal(
+    extractApiError({ email: ['Enter a valid email address.'] }, 'Fallback'),
+    'Enter a valid email address.'
+  )
   assert.equal(
     extractApiError({ mobile_number: ['Invalid mobile number.'] }, 'Fallback'),
     'Invalid mobile number.'
@@ -65,7 +72,7 @@ test('fetchCurrentCustomer caches in-flight/resolved customer to avoid duplicate
     callCount += 1
     return {
       ok: true,
-      json: async () => ({ mobile_number: '9876543210', email: '' }),
+      json: async () => ({ email: 'customer@gmail.com', mobile_number: '' }),
     }
   }
 
@@ -76,12 +83,48 @@ test('fetchCurrentCustomer caches in-flight/resolved customer to avoid duplicate
   const third = await fetchCurrentCustomer()
 
   assert.equal(callCount, 1)
-  assert.equal(first.mobile_number, '9876543210')
-  assert.equal(second.mobile_number, '9876543210')
-  assert.equal(third.mobile_number, '9876543210')
+  assert.equal(first.email, 'customer@gmail.com')
+  assert.equal(second.email, 'customer@gmail.com')
+  assert.equal(third.email, 'customer@gmail.com')
 
   await fetchCurrentCustomer({ force: true })
   assert.equal(callCount, 2)
+})
+
+test('requestOtp, verifyOtp, and updateCustomerMobile send email OTP and optional contact mobile payloads', async () => {
+  resetAuthCache()
+  globalThis.document = { cookie: 'csrftoken=csrf-test-token' }
+  const calls = []
+  globalThis.fetch = async (url, init) => {
+    calls.push({ url, method: init.method, body: JSON.parse(init.body || '{}') })
+    if (url.endsWith('/request-otp/')) {
+      return { ok: true, status: 200, json: async () => ({ cooldown_seconds: 60 }) }
+    }
+    if (url.endsWith('/verify-otp/')) {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          customer: { email: 'user@gmail.com', mobile_number: '' },
+          is_new_customer: true,
+        }),
+      }
+    }
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({ email: 'user@gmail.com', mobile_number: '9876543210' }),
+    }
+  }
+
+  await requestOtp('user@gmail.com')
+  await verifyOtp('user@gmail.com', '123456')
+  await updateCustomerMobile('9876543210')
+
+  assert.equal(calls.length, 3)
+  assert.deepEqual(calls[0].body, { email: 'user@gmail.com' })
+  assert.deepEqual(calls[1].body, { email: 'user@gmail.com', otp: '123456' })
+  assert.deepEqual(calls[2].body, { mobile_number: '9876543210' })
 })
 
 test('applyNavbarAuthState toggles Login vs My Account link cleanly', () => {
@@ -109,7 +152,7 @@ test('applyNavbarAuthState toggles Login vs My Account link cleanly', () => {
   assert.equal(link.href, '/login/?next=%2Fproducts%2Fs22%2F')
   assert.equal(classes.has('is-authenticated'), false)
 
-  applyNavbarAuthState(fakeRoot, { mobile_number: '9876543210' })
+  applyNavbarAuthState(fakeRoot, { email: 'customer@gmail.com', mobile_number: '' })
   assert.equal(link.textContent, 'My Account')
   assert.equal(link.href, '/account/')
   assert.equal(classes.has('is-authenticated'), true)

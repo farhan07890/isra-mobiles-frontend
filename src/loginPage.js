@@ -6,7 +6,7 @@ import {
   logoutCustomer,
   requestOtp,
   resolveSafeRedirect,
-  updateCustomerEmail,
+  updateCustomerMobile,
   verifyOtp,
 } from './auth.js'
 import { initCartSync } from './cart.js'
@@ -21,8 +21,8 @@ export function renderLoginPage(container, initialCustomer = null, nextPath = '/
   }
 
   const state = {
-    step: initialCustomer ? 'authenticated' : 'mobile',
-    mobileNumber: initialCustomer?.mobile_number || '',
+    step: initialCustomer ? 'authenticated' : 'email',
+    email: initialCustomer?.email || '',
     customer: initialCustomer,
     cooldownRemaining: 0,
     isSubmitting: false,
@@ -94,24 +94,29 @@ export function renderLoginPage(container, initialCustomer = null, nextPath = '/
         <span class="eyebrow">CUSTOMER ACCOUNT</span>
         <h1>You're signed in.</h1>
         <p class="auth-subtitle">
-          Authenticated via mobile OTP as <strong>+91 ${state.customer.mobile_number}</strong>.
+          Authenticated via email OTP as <strong id="authIdentityDisplay"></strong>.
         </p>
 
         <div id="authMessageBanner" class="auth-message" role="status" aria-live="polite" hidden></div>
 
-        <form id="emailUpdateForm" class="auth-form" novalidate>
+        <form id="mobileUpdateForm" class="auth-form" novalidate>
           <div class="form-field">
-            <label for="customerEmailInput">Email Address (Optional)</label>
-            <input
-              id="customerEmailInput"
-              name="email"
-              type="email"
-              autocomplete="email"
-              placeholder="Add an optional email address"
-            />
+            <label for="customerMobileInput">Contact Mobile Number (Optional for profile, required at checkout)</label>
+            <div class="mobile-input-group">
+              <span class="country-code-prefix" aria-hidden="true">+91</span>
+              <input
+                id="customerMobileInput"
+                name="mobile_number"
+                type="tel"
+                inputmode="numeric"
+                autocomplete="tel-national"
+                maxlength="14"
+                placeholder="10-digit mobile number"
+              />
+            </div>
           </div>
-          <button type="submit" id="saveEmailButton" class="button button-dark auth-submit-button">
-            Save Email
+          <button type="submit" id="saveMobileButton" class="button button-dark auth-submit-button">
+            Save Mobile Number
           </button>
         </form>
 
@@ -125,50 +130,60 @@ export function renderLoginPage(container, initialCustomer = null, nextPath = '/
 
       container.append(card)
 
-      const emailInput = card.querySelector('#customerEmailInput')
-      emailInput.value = state.customer.email || ''
+      const identityEl = card.querySelector('#authIdentityDisplay')
+      identityEl.textContent =
+        state.customer.email || `+91 ${state.customer.mobile_number}`
 
-      const emailForm = card.querySelector('#emailUpdateForm')
-      const saveEmailBtn = card.querySelector('#saveEmailButton')
+      const mobileInput = card.querySelector('#customerMobileInput')
+      mobileInput.value = state.customer.mobile_number || ''
+
+      const mobileForm = card.querySelector('#mobileUpdateForm')
+      const saveMobileBtn = card.querySelector('#saveMobileButton')
       const logoutBtn = card.querySelector('#logoutButton')
 
-      emailForm.addEventListener('submit', async (event) => {
+      mobileForm.addEventListener('submit', async (event) => {
         event.preventDefault()
         if (state.isSubmitting) return
 
-        const email = emailInput.value.trim()
-        if (email && !EMAIL_REGEX.test(email)) {
-          showMessage('Enter a valid email address or leave it blank.', true)
-          return
+        const rawMobile = mobileInput.value.trim()
+        let normalizedValue = ''
+        if (rawMobile) {
+          const check = normalizeIndianMobile(rawMobile)
+          if (!check.valid) {
+            showMessage(check.error, true)
+            return
+          }
+          normalizedValue = check.value
         }
 
         state.isSubmitting = true
-        saveEmailBtn.disabled = true
-        saveEmailBtn.textContent = 'Saving...'
+        saveMobileBtn.disabled = true
+        saveMobileBtn.textContent = 'Saving...'
         showMessage('')
 
         try {
-          const result = await updateCustomerEmail(email)
+          const result = await updateCustomerMobile(normalizedValue)
           if (!result.ok) {
             showMessage(
-              extractApiError(result.data, 'Unable to update email address.'),
+              extractApiError(result.data, 'Unable to update mobile number.'),
               true
             )
             return
           }
           state.customer = result.data
+          mobileInput.value = state.customer.mobile_number || ''
           showMessage(
-            email
-              ? 'Email address updated.'
-              : 'Optional email address cleared.',
+            normalizedValue
+              ? 'Contact mobile number saved.'
+              : 'Saved mobile number cleared.',
             false
           )
         } catch {
           showMessage('Unable to connect to the server. Please try again.', true)
         } finally {
           state.isSubmitting = false
-          saveEmailBtn.disabled = false
-          saveEmailBtn.textContent = 'Save Email'
+          saveMobileBtn.disabled = false
+          saveMobileBtn.textContent = 'Save Mobile Number'
         }
       })
 
@@ -181,8 +196,8 @@ export function renderLoginPage(container, initialCustomer = null, nextPath = '/
         try {
           await logoutCustomer()
           state.customer = null
-          state.mobileNumber = ''
-          state.step = 'mobile'
+          state.email = ''
+          state.step = 'email'
           render()
           initAuthNavbar(document)
         } catch {
@@ -196,48 +211,45 @@ export function renderLoginPage(container, initialCustomer = null, nextPath = '/
       return
     }
 
-    if (state.step === 'mobile') {
+    if (state.step === 'email') {
       card.innerHTML = `
         <span class="eyebrow">PASSWORDLESS SIGN IN</span>
-        <h1>Sign in with your mobile.</h1>
+        <h1>Sign in with Gmail or email.</h1>
         <p class="auth-subtitle">
-          Enter your Indian mobile number. New customers get an account automatically — no password needed.
+          Enter your email address to receive a 6-digit verification code. New customers get an account automatically — no password required.
         </p>
 
         <div id="authMessageBanner" class="auth-message" role="alert" aria-live="polite" hidden></div>
 
         <form id="requestOtpForm" class="auth-form" novalidate>
           <div class="form-field">
-            <label for="authMobileInput">Mobile Number</label>
-            <div class="mobile-input-group">
-              <span class="country-code-prefix" aria-hidden="true">+91</span>
-              <input
-                id="authMobileInput"
-                name="mobile_number"
-                type="tel"
-                inputmode="numeric"
-                autocomplete="tel-national"
-                maxlength="14"
-                required
-                placeholder="10-digit mobile number"
-              />
-            </div>
+            <label for="authEmailInput">Email Address</label>
+            <input
+              id="authEmailInput"
+              name="email"
+              type="email"
+              inputmode="email"
+              autocomplete="email"
+              maxlength="254"
+              required
+              placeholder="you@gmail.com"
+            />
           </div>
 
           <button type="submit" id="requestOtpButton" class="button button-dark auth-submit-button">
-            Continue
+            Send OTP Code
           </button>
         </form>
 
         <p class="auth-footnote">
-          Email is optional and never required to sign in or place orders.
+          We only ask for your mobile number at checkout so we can contact you about your order.
         </p>
       `
 
       container.append(card)
 
-      const mobileInput = card.querySelector('#authMobileInput')
-      mobileInput.value = state.mobileNumber
+      const emailInput = card.querySelector('#authEmailInput')
+      emailInput.value = state.email
 
       const form = card.querySelector('#requestOtpForm')
       const submitBtn = card.querySelector('#requestOtpButton')
@@ -247,9 +259,9 @@ export function renderLoginPage(container, initialCustomer = null, nextPath = '/
         if (state.isSubmitting) return
         showMessage('')
 
-        const check = normalizeIndianMobile(mobileInput.value)
-        if (!check.valid) {
-          showMessage(check.error, true)
+        const cleanedEmail = emailInput.value.trim().toLowerCase()
+        if (!cleanedEmail || !EMAIL_REGEX.test(cleanedEmail)) {
+          showMessage('Enter a valid Gmail or email address.', true)
           return
         }
 
@@ -258,7 +270,7 @@ export function renderLoginPage(container, initialCustomer = null, nextPath = '/
         submitBtn.textContent = 'Sending OTP...'
 
         try {
-          const result = await requestOtp(check.value)
+          const result = await requestOtp(cleanedEmail)
           if (!result.ok) {
             showMessage(
               extractApiError(result.data, 'Unable to send OTP. Please try again.'),
@@ -267,7 +279,7 @@ export function renderLoginPage(container, initialCustomer = null, nextPath = '/
             return
           }
 
-          state.mobileNumber = check.value
+          state.email = cleanedEmail
           state.step = 'otp'
           const cooldown = result.data?.cooldown_seconds ?? 60
           render()
@@ -276,9 +288,9 @@ export function renderLoginPage(container, initialCustomer = null, nextPath = '/
           showMessage('Unable to connect to the server. Please try again.', true)
         } finally {
           state.isSubmitting = false
-          if (state.step === 'mobile') {
+          if (state.step === 'email') {
             submitBtn.disabled = false
-            submitBtn.textContent = 'Continue'
+            submitBtn.textContent = 'Send OTP Code'
           }
         }
       })
@@ -288,9 +300,9 @@ export function renderLoginPage(container, initialCustomer = null, nextPath = '/
     // Step 2: Verify OTP
     card.innerHTML = `
       <span class="eyebrow">ENTER VERIFICATION CODE</span>
-      <h1>Verify your mobile.</h1>
+      <h1>Check your email inbox.</h1>
       <p class="auth-subtitle">
-        Enter the 6-digit OTP sent to <strong>+91 ${state.mobileNumber}</strong>.
+        Enter the 6-digit verification code sent to <strong id="otpSentEmailDisplay"></strong>.
       </p>
 
       <div id="authMessageBanner" class="auth-message" role="alert" aria-live="polite" hidden></div>
@@ -312,7 +324,7 @@ export function renderLoginPage(container, initialCustomer = null, nextPath = '/
         </div>
 
         <button type="submit" id="verifyOtpButton" class="button button-dark auth-submit-button">
-          Verify
+          Verify &amp; Continue
         </button>
       </form>
 
@@ -320,23 +332,26 @@ export function renderLoginPage(container, initialCustomer = null, nextPath = '/
         <button type="button" id="resendOtpButton" class="auth-text-button" disabled>
           Resend OTP
         </button>
-        <button type="button" id="changeMobileButton" class="auth-text-button">
-          Change mobile number
+        <button type="button" id="changeEmailButton" class="auth-text-button">
+          Change email address
         </button>
       </div>
 
       <p class="auth-footnote">
-        In local development, check the Django server console output for your OTP.
+        Check your Inbox or Spam folder. In local development, the OTP is printed in the Django console.
       </p>
     `
 
     container.append(card)
 
+    const sentEmailEl = card.querySelector('#otpSentEmailDisplay')
+    sentEmailEl.textContent = state.email
+
     const otpInput = card.querySelector('#authOtpInput')
     const verifyForm = card.querySelector('#verifyOtpForm')
     const verifyBtn = card.querySelector('#verifyOtpButton')
     const resendBtn = card.querySelector('#resendOtpButton')
-    const changeBtn = card.querySelector('#changeMobileButton')
+    const changeBtn = card.querySelector('#changeEmailButton')
 
     verifyForm.addEventListener('submit', async (event) => {
       event.preventDefault()
@@ -354,14 +369,14 @@ export function renderLoginPage(container, initialCustomer = null, nextPath = '/
       verifyBtn.textContent = 'Verifying...'
 
       try {
-        const result = await verifyOtp(state.mobileNumber, otpCode)
+        const result = await verifyOtp(state.email, otpCode)
         if (!result.ok) {
           showMessage(
             extractApiError(result.data, 'OTP verification failed. Please try again.'),
             true
           )
           verifyBtn.disabled = false
-          verifyBtn.textContent = 'Verify'
+          verifyBtn.textContent = 'Verify & Continue'
           return
         }
 
@@ -370,7 +385,7 @@ export function renderLoginPage(container, initialCustomer = null, nextPath = '/
       } catch {
         showMessage('Unable to connect to the server. Please try again.', true)
         verifyBtn.disabled = false
-        verifyBtn.textContent = 'Verify'
+        verifyBtn.textContent = 'Verify & Continue'
       } finally {
         state.isSubmitting = false
       }
@@ -384,7 +399,7 @@ export function renderLoginPage(container, initialCustomer = null, nextPath = '/
       resendBtn.textContent = 'Sending...'
 
       try {
-        const result = await requestOtp(state.mobileNumber)
+        const result = await requestOtp(state.email)
         if (!result.ok) {
           showMessage(
             extractApiError(result.data, 'Unable to resend OTP right now.'),
@@ -399,7 +414,7 @@ export function renderLoginPage(container, initialCustomer = null, nextPath = '/
           return
         }
 
-        showMessage(`A new OTP has been sent to +91 ${state.mobileNumber}.`, false)
+        showMessage(`A new OTP has been sent to ${state.email}.`, false)
         startCountdown(result.data?.cooldown_seconds ?? 60)
       } catch {
         showMessage('Unable to connect to the server. Please try again.', true)
@@ -413,7 +428,7 @@ export function renderLoginPage(container, initialCustomer = null, nextPath = '/
     changeBtn.addEventListener('click', () => {
       if (state.isSubmitting) return
       stopCountdown()
-      state.step = 'mobile'
+      state.step = 'email'
       render()
     })
   }
