@@ -415,8 +415,18 @@ export function renderOrderDetail(container, order) {
     const pickupNote = document.createElement('p')
     pickupNote.textContent =
       order.pickup_location ||
-      'Store address not yet configured — pickup details will be confirmed via phone.'
+      'Collect in person from ISRA MOBILES.'
     fulfilmentBox.append(pickupNote)
+
+    const mapLink = document.createElement('a')
+    mapLink.href =
+      order.store_pickup_map_url ||
+      'https://maps.app.goo.gl/PguY9VrjvK2APnUy8?g_st=ac'
+    mapLink.target = '_blank'
+    mapLink.rel = 'noopener noreferrer'
+    mapLink.className = 'pickup-map-link'
+    mapLink.textContent = 'Open Store Location in Google Maps ↗'
+    fulfilmentBox.append(mapLink)
 
     const formattedDate = formatPickupDateDisplay(order.pickup_date)
     const formattedTime = formatPickupTime12h(order.pickup_time)

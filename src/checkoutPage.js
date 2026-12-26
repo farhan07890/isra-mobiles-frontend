@@ -11,10 +11,13 @@ import {
 import {
   buildOrderPayload,
   calculateCheckoutTotals,
-  getTodayLocalIsoDate,
   saveConfirmedOrder,
   validateCheckoutForm,
 } from './checkoutHelpers.js'
+import {
+  mountPickupCalendarWidget,
+  mountPickupClockWidget,
+} from './pickupScheduler.js'
 import { renderIconSvg } from './icons.js'
 import { renderSiteFooter, renderSubpageHeader, setupNavbarMenu } from './navbar.js'
 import { runRazorpayCheckoutFlow } from './paymentHelpers.js'
@@ -24,6 +27,8 @@ const API_ORIGIN =
   (typeof import.meta !== 'undefined' && import.meta.env?.VITE_API_BASE_URL) || ''
 
 const ORDERS_API_BASE = `${API_ORIGIN}/api/orders`
+const DEFAULT_STORE_PICKUP_MAP_URL =
+  'https://maps.app.goo.gl/PguY9VrjvK2APnUy8?g_st=ac'
 
 function formatErrorValue(value) {
   if (Array.isArray(value)) {
@@ -39,8 +44,21 @@ function buildSummaryItemRow(item) {
   const row = document.createElement('div')
   row.className = 'checkout-summary-item'
 
-  const imgBox = document.createElement('div')
-  imgBox.className = 'checkout-summary-item-image'
+  const productUrl = item.productSlug
+    ? `/products/${encodeURIComponent(item.productSlug)}/`
+    : ''
+
+  let imgBox
+  if (productUrl) {
+    imgBox = document.createElement('a')
+    imgBox.href = productUrl
+    imgBox.className = 'checkout-summary-item-image checkout-summary-item-image-link'
+    imgBox.setAttribute('aria-label', `View ${item.productName}`)
+  } else {
+    imgBox = document.createElement('div')
+    imgBox.className = 'checkout-summary-item-image'
+  }
+
   if (item.productImage) {
     const img = document.createElement('img')
     img.src = item.productImage
@@ -58,7 +76,15 @@ function buildSummaryItemRow(item) {
 
   const title = document.createElement('strong')
   title.className = 'checkout-summary-item-title'
-  title.textContent = item.productName
+  if (productUrl) {
+    const titleLink = document.createElement('a')
+    titleLink.href = productUrl
+    titleLink.className = 'checkout-summary-item-title-link'
+    titleLink.textContent = item.productName
+    title.append(titleLink)
+  } else {
+    title.textContent = item.productName
+  }
 
   const variantText = document.createElement('span')
   variantText.className = 'checkout-summary-item-meta'
@@ -197,6 +223,8 @@ export function renderCheckoutPage(root, initialConfig = null) {
   const items = getCartItems()
   const configState = {
     store_pickup_location: initialConfig?.store_pickup_location || null,
+    store_pickup_map_url:
+      initialConfig?.store_pickup_map_url || DEFAULT_STORE_PICKUP_MAP_URL,
     delivery_charge: initialConfig?.delivery_charge ?? null,
     delivery_charge_configured: Boolean(
       initialConfig?.delivery_charge_configured
@@ -250,7 +278,7 @@ export function renderCheckoutPage(root, initialConfig = null) {
   form.noValidate = true
 
   form.innerHTML = `
-    <div class="checkout-card">
+    <div class="checkout-card" id="checkoutContactSection" data-step-section="01">
       <span class="eyebrow">01 · CONTACT DETAILS</span>
       <h2>Customer Information</h2>
       <p id="checkoutAuthBanner" class="checkout-auth-banner">
@@ -278,7 +306,7 @@ export function renderCheckoutPage(root, initialConfig = null) {
       </div>
     </div>
 
-    <div class="checkout-card">
+    <div class="checkout-card" id="checkoutFulfilmentSection" data-step-section="02">
       <span class="eyebrow">02 · FULFILMENT METHOD</span>
       <h2>How would you like to receive your order?</h2>
 
@@ -341,49 +369,54 @@ export function renderCheckoutPage(root, initialConfig = null) {
 
       <div id="storePickupInfo" class="pickup-info-card" hidden>
         <div class="pickup-location-banner">
-          <strong>Store Pickup Location</strong>
+          <span class="eyebrow">STORE PICKUP ADDRESS</span>
           <p id="pickupLocationText"></p>
+          <a
+            id="pickupMapLink"
+            class="pickup-map-link"
+            href="${DEFAULT_STORE_PICKUP_MAP_URL}"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            Open Store Location in Google Maps ↗
+          </a>
         </div>
 
-        <div class="checkout-form-grid pickup-schedule-grid">
-          <div class="form-field">
-            <label for="pickup_date" class="pickup-label-with-icon">
-              ${renderIconSvg('calendar', { size: 15 })}
-              <span>Pickup / Visit Date <span aria-hidden="true">*</span></span>
-            </label>
-            <input id="pickup_date" name="pickup_date" type="date" min="${getTodayLocalIsoDate()}" />
-            <div class="pickup-preset-row" aria-label="Quick date selection">
-              <button type="button" class="pickup-preset-chip" data-pickup-date-offset="0">Today</button>
-              <button type="button" class="pickup-preset-chip" data-pickup-date-offset="1">Tomorrow</button>
+        <div class="pickup-scheduler-grid">
+          <div class="pickup-widget-card" id="pickupCalendarWidget" data-widget-for="pickup_date">
+            <div class="pickup-widget-head">
+              <label for="pickup_date" class="pickup-label-with-icon">
+                ${renderIconSvg('calendar', { size: 15 })}
+                <span>Pickup / Visit Date <span aria-hidden="true">*</span></span>
+              </label>
             </div>
+            <input type="hidden" id="pickup_date" name="pickup_date" value="" />
+            <div id="pickupCalendarMount"></div>
             <p class="field-error" data-error-for="pickup_date" hidden></p>
           </div>
 
-          <div class="form-field">
-            <label for="pickup_time" class="pickup-label-with-icon">
-              ${renderIconSvg('clock', { size: 15 })}
-              <span>Preferred Timing <span aria-hidden="true">*</span></span>
-            </label>
-            <input id="pickup_time" name="pickup_time" type="time" />
-            <div class="pickup-preset-row" aria-label="Quick pickup times">
-              <button type="button" class="pickup-preset-chip" data-pickup-time="11:00">11:00 AM</button>
-              <button type="button" class="pickup-preset-chip" data-pickup-time="14:00">02:00 PM</button>
-              <button type="button" class="pickup-preset-chip" data-pickup-time="17:00">05:00 PM</button>
-              <button type="button" class="pickup-preset-chip" data-pickup-time="19:30">07:30 PM</button>
+          <div class="pickup-widget-card" id="pickupClockWidget" data-widget-for="pickup_time">
+            <div class="pickup-widget-head">
+              <label for="pickup_time" class="pickup-label-with-icon">
+                ${renderIconSvg('clock', { size: 15 })}
+                <span>Preferred Timing <span aria-hidden="true">*</span></span>
+              </label>
             </div>
+            <input type="hidden" id="pickup_time" name="pickup_time" value="" />
+            <div id="pickupClockMount"></div>
             <p class="field-error" data-error-for="pickup_time" hidden></p>
           </div>
+        </div>
 
-          <div class="form-field form-field-full">
-            <label for="pickup_note">Note for Store Visit (Optional)</label>
-            <textarea id="pickup_note" name="pickup_note" rows="2" maxlength="500" placeholder="Add a short note (e.g., preferred contact time, quick device inspection, or who will collect)"></textarea>
-            <p class="field-error" data-error-for="pickup_note" hidden></p>
-          </div>
+        <div class="form-field pickup-note-field">
+          <label for="pickup_note">Note for Store Visit (Optional)</label>
+          <textarea id="pickup_note" name="pickup_note" rows="2" maxlength="500" placeholder="Optional note (e.g., friend collecting, screen check)"></textarea>
+          <p class="field-error" data-error-for="pickup_note" hidden></p>
         </div>
       </div>
     </div>
 
-    <div class="checkout-card">
+    <div class="checkout-card" id="checkoutPaymentSection" data-step-section="03">
       <span class="eyebrow">03 · PAYMENT & CONFIRMATION</span>
       <h2>Payment Method</h2>
 
@@ -488,8 +521,11 @@ export function renderCheckoutPage(root, initialConfig = null) {
   const deliveryPanel = form.querySelector('#deliveryAddressFields')
   const pickupPanel = form.querySelector('#storePickupInfo')
   const pickupLocationText = form.querySelector('#pickupLocationText')
+  const pickupMapLink = form.querySelector('#pickupMapLink')
   const pickupDateInput = form.querySelector('#pickup_date')
   const pickupTimeInput = form.querySelector('#pickup_time')
+  const pickupCalendarMount = form.querySelector('#pickupCalendarMount')
+  const pickupClockMount = form.querySelector('#pickupClockMount')
   const errorBanner = form.querySelector('#checkoutErrorBanner')
   const submitButton = form.querySelector('#placeOrderButton')
   const razorpayRadio = form.querySelector('input[name="payment_method"][value="razorpay"]')
@@ -521,17 +557,27 @@ export function renderCheckoutPage(root, initialConfig = null) {
     })
   }
 
+  function clearSingleFieldError(fieldName) {
+    const errorEl = form.querySelector(`[data-error-for="${fieldName}"]`)
+    if (errorEl) {
+      errorEl.hidden = true
+      errorEl.textContent = ''
+    }
+    form
+      .querySelectorAll(`[name="${fieldName}"], [data-widget-for="${fieldName}"]`)
+      .forEach((el) => el.classList.remove('has-error'))
+  }
+
   function applyFieldErrors(errors) {
     Object.entries(errors).forEach(([fieldName, message]) => {
       const errorEl = form.querySelector(`[data-error-for="${fieldName}"]`)
-      const inputEl = form.querySelector(`[name="${fieldName}"]`)
       if (errorEl) {
         errorEl.hidden = false
         errorEl.textContent = formatErrorValue(message)
       }
-      if (inputEl) {
-        inputEl.classList.add('has-error')
-      }
+      form
+        .querySelectorAll(`[name="${fieldName}"], [data-widget-for="${fieldName}"]`)
+        .forEach((el) => el.classList.add('has-error'))
     })
   }
 
@@ -553,7 +599,11 @@ export function renderCheckoutPage(root, initialConfig = null) {
       pickupLocationText.textContent = configState.store_pickup_location
     } else {
       pickupLocationText.textContent =
-        'Store address is not yet configured. Pickup details and timing will be confirmed via your mobile number.'
+        'Collect in person from ISRA MOBILES. Open Google Maps below for directions.'
+    }
+    if (pickupMapLink) {
+      pickupMapLink.href =
+        configState.store_pickup_map_url || DEFAULT_STORE_PICKUP_MAP_URL
     }
 
     const latestItems = getCartItems()
@@ -609,58 +659,12 @@ export function renderCheckoutPage(root, initialConfig = null) {
     }
   }
 
-  function syncPickupPresetHighlights() {
-    const todayIso = getTodayLocalIsoDate()
-    const tomorrow = new Date()
-    tomorrow.setDate(tomorrow.getDate() + 1)
-    const tomorrowIso = getTodayLocalIsoDate(tomorrow)
-
-    form.querySelectorAll('[data-pickup-date-offset]').forEach((btn) => {
-      const targetIso = btn.dataset.pickupDateOffset === '1' ? tomorrowIso : todayIso
-      btn.classList.toggle('is-selected', pickupDateInput?.value === targetIso)
-    })
-
-    form.querySelectorAll('[data-pickup-time]').forEach((btn) => {
-      btn.classList.toggle(
-        'is-selected',
-        pickupTimeInput?.value?.slice(0, 5) === btn.dataset.pickupTime
-      )
-    })
-  }
-
-  form.querySelectorAll('[data-pickup-date-offset]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      if (!pickupDateInput) return
-      const offset = Number.parseInt(btn.dataset.pickupDateOffset || '0', 10)
-      const target = new Date()
-      target.setDate(target.getDate() + offset)
-      pickupDateInput.value = getTodayLocalIsoDate(target)
-      pickupDateInput.classList.remove('has-error')
-      const err = form.querySelector('[data-error-for="pickup_date"]')
-      if (err) {
-        err.hidden = true
-        err.textContent = ''
-      }
-      syncPickupPresetHighlights()
-    })
+  mountPickupCalendarWidget(pickupCalendarMount, pickupDateInput, () => {
+    clearSingleFieldError('pickup_date')
   })
-
-  form.querySelectorAll('[data-pickup-time]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      if (!pickupTimeInput) return
-      pickupTimeInput.value = btn.dataset.pickupTime || ''
-      pickupTimeInput.classList.remove('has-error')
-      const err = form.querySelector('[data-error-for="pickup_time"]')
-      if (err) {
-        err.hidden = true
-        err.textContent = ''
-      }
-      syncPickupPresetHighlights()
-    })
+  mountPickupClockWidget(pickupClockMount, pickupTimeInput, () => {
+    clearSingleFieldError('pickup_time')
   })
-
-  pickupDateInput?.addEventListener('change', syncPickupPresetHighlights)
-  pickupTimeInput?.addEventListener('change', syncPickupPresetHighlights)
 
   form.querySelectorAll('input[name="fulfilment_method"], input[name="payment_method"]').forEach((radio) => {
     radio.addEventListener('change', () => {
@@ -883,6 +887,8 @@ export function renderCheckoutPage(root, initialConfig = null) {
       if (!newConfig || typeof newConfig !== 'object') return
       configState.store_pickup_location =
         newConfig.store_pickup_location || null
+      configState.store_pickup_map_url =
+        newConfig.store_pickup_map_url || DEFAULT_STORE_PICKUP_MAP_URL
       configState.delivery_charge = newConfig.delivery_charge ?? null
       configState.delivery_charge_configured = Boolean(
         newConfig.delivery_charge_configured
@@ -893,6 +899,58 @@ export function renderCheckoutPage(root, initialConfig = null) {
       configState.payment_currency = newConfig.payment_currency || 'INR'
       syncFulfilmentAndSummary()
     },
+  }
+}
+
+export function setupCheckoutStepsBar(root = globalThis.document) {
+  if (!root || typeof root.querySelectorAll !== 'function') {
+    return
+  }
+
+  const stepItems = Array.from(root.querySelectorAll('.checkout-step-item'))
+  if (stepItems.length === 0) return
+
+  function setActiveStep(stepNum) {
+    stepItems.forEach((item) => {
+      const btn = item.querySelector('.checkout-step-trigger')
+      const matches = btn?.dataset?.stepNum === stepNum
+      item.classList.toggle('is-active', Boolean(matches))
+      if (btn) {
+        btn.setAttribute('aria-current', matches ? 'step' : 'false')
+      }
+    })
+  }
+
+  root.querySelectorAll('.checkout-step-trigger').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const targetId = btn.dataset.stepTarget
+      const stepNum = btn.dataset.stepNum
+      const sectionEl = targetId ? root.querySelector(`#${targetId}`) : null
+      if (stepNum) setActiveStep(stepNum)
+      if (!sectionEl) return
+
+      if (typeof sectionEl.scrollIntoView === 'function') {
+        sectionEl.scrollIntoView({ behavior: 'smooth', block: 'start' })
+      }
+      const focusable = sectionEl.querySelector(
+        'input:not([type="hidden"]):not([disabled]), textarea:not([disabled]), button:not([disabled])'
+      )
+      if (focusable && typeof focusable.focus === 'function') {
+        focusable.focus({ preventScroll: true })
+      }
+    })
+  })
+
+  const checkoutForm = root.querySelector('#checkoutForm')
+  if (checkoutForm) {
+    const syncSectionFromEvent = (evt) => {
+      const card = evt.target?.closest?.('[data-step-section]')
+      if (card?.dataset?.stepSection) {
+        setActiveStep(card.dataset.stepSection)
+      }
+    }
+    checkoutForm.addEventListener('focusin', syncSectionFromEvent)
+    checkoutForm.addEventListener('click', syncSectionFromEvent)
   }
 }
 
@@ -922,18 +980,24 @@ if (typeof document !== 'undefined') {
           </span>
         </div>
 
-        <ol class="checkout-steps-bar" aria-label="Checkout progression">
+        <ol class="checkout-steps-bar" aria-label="Checkout sections">
           <li class="checkout-step-item is-active">
-            <span class="checkout-step-num">01</span>
-            <span>Contact Details</span>
+            <button type="button" class="checkout-step-trigger" data-step-target="checkoutContactSection" data-step-num="01" aria-current="step">
+              <span class="checkout-step-num">01</span>
+              <span>Contact Details</span>
+            </button>
           </li>
           <li class="checkout-step-item">
-            <span class="checkout-step-num">02</span>
-            <span>Fulfilment Option</span>
+            <button type="button" class="checkout-step-trigger" data-step-target="checkoutFulfilmentSection" data-step-num="02" aria-current="false">
+              <span class="checkout-step-num">02</span>
+              <span>Fulfilment Option</span>
+            </button>
           </li>
           <li class="checkout-step-item">
-            <span class="checkout-step-num">03</span>
-            <span>Payment & Confirmation</span>
+            <button type="button" class="checkout-step-trigger" data-step-target="checkoutPaymentSection" data-step-num="03" aria-current="false">
+              <span class="checkout-step-num">03</span>
+              <span>Payment &amp; Confirmation</span>
+            </button>
           </li>
         </ol>
 
@@ -947,6 +1011,7 @@ if (typeof document !== 'undefined') {
 
     const checkoutContent = document.querySelector('#checkoutContent')
     let controller = renderCheckoutPage(checkoutContent)
+    setupCheckoutStepsBar(document)
 
     initCartSync(() => {
       if (
@@ -954,6 +1019,7 @@ if (typeof document !== 'undefined') {
         checkoutContent.dataset.onlinePaymentActive !== 'true'
       ) {
         controller = renderCheckoutPage(checkoutContent)
+        setupCheckoutStepsBar(document)
       }
     })
 

@@ -187,9 +187,45 @@ function buildShellHtml() {
       <section class="hero-atelier" aria-labelledby="heroHeading">
         <div class="hero-atelier-inner">
           <div class="hero-editorial">
-            <div class="hero-meta-row">
-              <span class="eyebrow">ISRA MOBILES // Mobiles, Electronics &amp; Repair</span>
-              <span class="hero-index-tag">01 / STOREFRONT</span>
+            <div class="hero-ticker-banner" aria-label="ISRA MOBILES highlights">
+              <div class="hero-ticker-track">
+                <div class="hero-ticker-group">
+                  <span>ISRA MOBILES</span>
+                  <span class="hero-ticker-sep" aria-hidden="true">|</span>
+                  <span>SHOP NOW</span>
+                  <span class="hero-ticker-sep" aria-hidden="true">|</span>
+                  <span>LIVE OFFERS</span>
+                  <span class="hero-ticker-sep" aria-hidden="true">|</span>
+                  <span>MOBILE PHONES &amp; ACCESSORIES</span>
+                  <span class="hero-ticker-sep" aria-hidden="true">|</span>
+                  <span>ISRA MOBILES</span>
+                  <span class="hero-ticker-sep" aria-hidden="true">|</span>
+                  <span>SHOP NOW</span>
+                  <span class="hero-ticker-sep" aria-hidden="true">|</span>
+                  <span>LIVE OFFERS</span>
+                  <span class="hero-ticker-sep" aria-hidden="true">|</span>
+                  <span>MOBILE PHONES &amp; ACCESSORIES</span>
+                  <span class="hero-ticker-sep" aria-hidden="true">|</span>
+                </div>
+                <div class="hero-ticker-group" aria-hidden="true">
+                  <span>ISRA MOBILES</span>
+                  <span class="hero-ticker-sep">|</span>
+                  <span>SHOP NOW</span>
+                  <span class="hero-ticker-sep">|</span>
+                  <span>LIVE OFFERS</span>
+                  <span class="hero-ticker-sep">|</span>
+                  <span>MOBILE PHONES &amp; ACCESSORIES</span>
+                  <span class="hero-ticker-sep">|</span>
+                  <span>ISRA MOBILES</span>
+                  <span class="hero-ticker-sep">|</span>
+                  <span>SHOP NOW</span>
+                  <span class="hero-ticker-sep">|</span>
+                  <span>LIVE OFFERS</span>
+                  <span class="hero-ticker-sep">|</span>
+                  <span>MOBILE PHONES &amp; ACCESSORIES</span>
+                  <span class="hero-ticker-sep">|</span>
+                </div>
+              </div>
             </div>
 
             <h1 id="heroHeading">Mobiles &amp; electronics. <span>Sales, parts &amp; repair.</span></h1>

@@ -60,6 +60,10 @@
   box-sizing: border-box;
 }
 
+[hidden] {
+  display: none !important;
+}
+
 html {
   scroll-behavior: smooth;
   font-size: 16px;
@@ -571,20 +575,53 @@ img {
   min-width: 0;
 }
 
-.hero-meta-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 12px;
-  padding-bottom: 18px;
+.hero-ticker-banner {
+  position: relative;
+  width: 100%;
+  overflow: hidden;
+  border-top: 1px solid var(--border);
   border-bottom: 1px solid var(--border);
+  background: var(--bg-subtle);
+  padding: 10px 0;
+  -webkit-mask-image: linear-gradient(to right, transparent 0%, #000 3%, #000 97%, transparent 100%);
+  mask-image: linear-gradient(to right, transparent 0%, #000 3%, #000 97%, transparent 100%);
 }
 
-.hero-index-tag {
+.hero-ticker-track {
+  display: flex;
+  width: max-content;
+  will-change: transform;
+  animation: heroTickerScrollLtr 28s linear infinite;
+}
+
+.hero-ticker-banner:hover .hero-ticker-track {
+  animation-play-state: paused;
+}
+
+.hero-ticker-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 18px;
+  padding-right: 18px;
+  white-space: nowrap;
   font-family: var(--font-mono);
   font-size: 11px;
-  color: var(--muted);
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  color: var(--accent);
+}
+
+.hero-ticker-sep {
+  color: var(--border-strong);
+}
+
+@keyframes heroTickerScrollLtr {
+  0% {
+    transform: translate3d(-50%, 0, 0);
+  }
+  100% {
+    transform: translate3d(0, 0, 0);
+  }
 }
 
 .hero-editorial h1 {
@@ -2039,6 +2076,7 @@ img {
   background: var(--bg-surface);
   border: 1px solid var(--border);
   padding: 24px;
+  scroll-margin-top: 90px;
 }
 
 .checkout-card h2 {
@@ -2119,65 +2157,363 @@ img {
 }
 
 .pickup-info-card {
-  padding: 18px;
-  background: var(--bg-subtle);
-  border: 1px solid var(--border);
+  padding: 4px 0 0;
+  background: transparent;
+  border: none;
   font-size: 13px;
   display: grid;
-  gap: 16px;
+  gap: 18px;
 }
 
-.pickup-location-banner strong {
-  display: block;
-  margin-bottom: 4px;
+.pickup-location-banner {
+  padding: 14px 16px;
+  background: var(--accent-soft);
+  border: 1px solid var(--accent-border);
 }
 
 .pickup-location-banner p {
-  margin: 0;
-  color: var(--secondary);
+  margin: 4px 0 0;
+  color: var(--primary);
+  font-weight: 600;
 }
 
-.pickup-schedule-grid {
-  padding-top: 14px;
-  border-top: 1px solid var(--border);
+.pickup-map-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-top: 8px;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--accent);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.pickup-map-link:hover {
+  color: var(--accent-hover);
+}
+
+.pickup-scheduler-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+  align-items: stretch;
+}
+
+.pickup-widget-card {
+  background: var(--bg-canvas);
+  border: 1px solid var(--border);
+  padding: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.pickup-widget-card.has-error {
+  border-color: var(--danger);
+}
+
+.pickup-widget-head {
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--border);
 }
 
 .pickup-label-with-icon {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 7px;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--primary);
 }
 
 .pickup-label-with-icon .isra-icon {
   color: var(--accent);
 }
 
-.pickup-preset-row {
+/* Interactive Calendar Widget */
+.pickup-cal-header {
   display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  margin-top: 8px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
 }
 
-.pickup-preset-chip {
+.pickup-cal-month-title {
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+
+.pickup-cal-nav-btn {
+  width: 30px;
+  height: 30px;
   border: 1px solid var(--border);
   background: var(--bg-surface);
   color: var(--primary);
-  font-size: 11px;
-  font-family: var(--font-mono);
-  padding: 5px 9px;
+  font-size: 16px;
+  line-height: 1;
   cursor: pointer;
-  transition: border-color 0.15s ease, background-color 0.15s ease, color 0.15s ease;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: border-color var(--dur-fast) ease, background var(--dur-fast) ease;
 }
 
-.pickup-preset-chip:hover {
+.pickup-cal-nav-btn:hover:not(:disabled) {
   border-color: var(--accent);
+  background: var(--accent-soft);
 }
 
-.pickup-preset-chip.is-selected {
+.pickup-cal-nav-btn:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+.pickup-cal-weekdays,
+.pickup-cal-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 4px;
+}
+
+.pickup-cal-weekdays {
+  margin-bottom: 6px;
+}
+
+.pickup-cal-weekdays span {
+  text-align: center;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 600;
+  text-transform: uppercase;
+  color: var(--muted);
+  padding: 2px 0;
+}
+
+.pickup-cal-spacer {
+  aspect-ratio: 1;
+}
+
+.pickup-cal-day {
+  aspect-ratio: 1;
+  border: 1px solid var(--border);
+  background: var(--bg-surface);
+  color: var(--primary);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: border-color var(--dur-fast) ease, background var(--dur-fast) ease, color var(--dur-fast) ease;
+}
+
+.pickup-cal-day:hover:not(:disabled):not(.is-selected) {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.pickup-cal-day.is-today:not(.is-selected) {
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+.pickup-cal-day.is-selected {
   background: var(--accent);
   border-color: var(--accent);
   color: #ffffff;
+}
+
+.pickup-cal-day:disabled {
+  background: transparent;
+  border-color: transparent;
+  color: var(--muted);
+  opacity: 0.35;
+  text-decoration: none;
+  cursor: not-allowed;
+}
+
+/* Interactive Analog + Digital Clock Widget */
+.pickup-clock-readout {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 12px;
+  padding: 8px 10px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+}
+
+.pickup-clock-digits {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.pickup-clock-digit-btn {
+  min-width: 40px;
+  padding: 4px 8px;
+  border: 1px solid var(--border);
+  background: var(--bg-surface);
+  color: var(--primary);
+  font-family: var(--font-mono);
+  font-size: 18px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: border-color var(--dur-fast) ease, background var(--dur-fast) ease, color var(--dur-fast) ease;
+}
+
+.pickup-clock-digit-btn.is-active {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: #ffffff;
+}
+
+.pickup-clock-colon {
+  font-family: var(--font-mono);
+  font-size: 18px;
+  font-weight: 700;
+  color: var(--muted);
+}
+
+.pickup-clock-periods {
+  display: inline-flex;
+  border: 1px solid var(--border);
+  background: var(--bg-surface);
+}
+
+.pickup-clock-period-btn {
+  padding: 6px 10px;
+  border: none;
+  background: transparent;
+  color: var(--secondary);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background var(--dur-fast) ease, color var(--dur-fast) ease;
+}
+
+.pickup-clock-period-btn + .pickup-clock-period-btn {
+  border-left: 1px solid var(--border);
+}
+
+.pickup-clock-period-btn.is-active {
+  background: var(--bg-dark);
+  color: var(--text-on-dark);
+}
+
+.pickup-clock-dial-wrap {
+  display: flex;
+  justify-content: center;
+  padding: 4px 0;
+}
+
+.pickup-clock-dial {
+  position: relative;
+  width: 204px;
+  height: 204px;
+  border-radius: 50%;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-strong);
+  box-shadow: inset 0 0 0 4px var(--bg-canvas);
+}
+
+.pickup-clock-mode-label {
+  position: absolute;
+  left: 50%;
+  top: 64%;
+  transform: translate(-50%, -50%);
+  padding: 1px 6px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  font-family: var(--font-mono);
+  font-size: 9px;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  color: var(--muted);
+  pointer-events: none;
+  z-index: 3;
+}
+
+.pickup-clock-center-dot {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--accent);
+  transform: translate(-50%, -50%);
+  z-index: 3;
+}
+
+.pickup-clock-hand {
+  position: absolute;
+  left: 50%;
+  bottom: 50%;
+  width: 2px;
+  height: 64px;
+  background: var(--accent);
+  transform-origin: bottom center;
+  z-index: 2;
+  transition: transform 0.18s var(--ease-out);
+}
+
+.pickup-clock-num {
+  position: absolute;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--primary);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 600;
+  transform: translate(-50%, -50%);
+  cursor: pointer;
+  z-index: 4;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: background var(--dur-fast) ease, color var(--dur-fast) ease, border-color var(--dur-fast) ease;
+}
+
+.pickup-clock-num:hover:not(.is-selected) {
+  background: var(--accent-soft);
+  border-color: var(--accent-border);
+}
+
+.pickup-clock-num.is-selected {
+  background: var(--accent);
+  color: #ffffff;
+}
+
+.pickup-widget-summary {
+  margin-top: auto;
+  padding: 8px 10px;
+  background: var(--accent-soft);
+  border: 1px solid var(--accent-border);
+  color: var(--accent-hover);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  text-align: center;
+}
+
+.pickup-note-field {
+  background: transparent;
+  border: none;
+  padding: 0;
+}
+
+.pickup-note-field textarea {
+  min-height: 76px;
 }
 
 .checkout-payment-note {
@@ -2231,6 +2567,15 @@ img {
   object-fit: cover;
 }
 
+.checkout-summary-item-image-link {
+  transition: border-color var(--dur-fast) ease, opacity var(--dur-fast) ease;
+}
+
+.checkout-summary-item-image-link:hover {
+  border-color: var(--accent);
+  opacity: 0.9;
+}
+
 .checkout-summary-item-info {
   display: flex;
   flex-direction: column;
@@ -2241,6 +2586,18 @@ img {
 .checkout-summary-item-title {
   font-size: 13px;
   font-weight: 700;
+}
+
+.checkout-summary-item-title-link {
+  color: inherit;
+  text-decoration: none;
+  transition: color var(--dur-fast) ease;
+}
+
+.checkout-summary-item-title-link:hover {
+  color: var(--accent);
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 
 .checkout-summary-item-meta {
@@ -3131,14 +3488,37 @@ img {
 }
 
 .checkout-step-item {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 13px 16px;
   border-right: 1px solid var(--border);
   font-size: 13px;
   font-weight: 600;
   color: var(--secondary);
+}
+
+.checkout-step-trigger {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 10px;
+  padding: 13px 16px;
+  border: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color var(--dur-fast) ease, color var(--dur-fast) ease;
+}
+
+.checkout-step-trigger:hover {
+  background: var(--bg-subtle);
+  color: var(--primary);
+}
+
+.checkout-step-trigger:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
 }
 
 .checkout-step-item:last-child {
@@ -3159,23 +3539,28 @@ img {
 }
 
 .account-section-nav {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   border: 1px solid var(--border);
   background: var(--bg-surface);
   margin-bottom: 24px;
 }
 
 .account-section-link {
-  min-height: 44px;
+  min-height: 46px;
   padding: 0 20px;
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   font-size: 13px;
   font-weight: 600;
   color: var(--secondary);
   border-right: 1px solid var(--border);
   transition: background-color var(--dur-fast) ease, color var(--dur-fast) ease;
+}
+
+.account-section-link:last-child {
+  border-right: none;
 }
 
 .account-section-link:hover {
@@ -3217,6 +3602,11 @@ img {
   *::after {
     transition-duration: 0.01ms !important;
     animation-duration: 0.01ms !important;
+  }
+  .hero-ticker-track {
+    animation: heroTickerScrollLtr 28s linear infinite !important;
+    animation-duration: 28s !important;
+    animation-iteration-count: infinite !important;
   }
   .reveal-on-scroll {
     opacity: 1;
@@ -3304,6 +3694,7 @@ img {
   .product-detail-layout,
   .cart-layout,
   .checkout-layout,
+  .pickup-scheduler-grid,
   .account-layout,
   .repair-studio-inner {
     grid-template-columns: minmax(0, 1fr);
@@ -3387,7 +3778,8 @@ img {
     align-items: flex-start;
   }
 
-  .checkout-steps-bar {
+  .checkout-steps-bar,
+  .account-section-nav {
     grid-template-columns: 1fr;
   }
 

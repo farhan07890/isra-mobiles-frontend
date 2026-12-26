@@ -395,9 +395,17 @@ export function setupNavbarMenu(root = globalThis.document) {
   const footerLocationEl = root.querySelector('#footerStoreLocation')
   if (footerLocationEl && typeof fetch === 'function') {
     loadSharedStoreConfig().then((cfg) => {
-      if (cfg?.store_pickup_location) {
-        footerLocationEl.textContent = cfg.store_pickup_location
-      }
+      footerLocationEl.replaceChildren()
+      const addrText = cfg?.store_pickup_location || 'ISRA MOBILES Storefront'
+      footerLocationEl.append(addrText, document.createElement('br'))
+      const mapLink = document.createElement('a')
+      mapLink.href =
+        cfg?.store_pickup_map_url ||
+        'https://maps.app.goo.gl/PguY9VrjvK2APnUy8?g_st=ac'
+      mapLink.target = '_blank'
+      mapLink.rel = 'noopener noreferrer'
+      mapLink.textContent = 'View Store on Google Maps ↗'
+      footerLocationEl.append(mapLink)
     })
   }
 }
