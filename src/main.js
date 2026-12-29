@@ -239,8 +239,8 @@ function buildShellHtml() {
               <a href="#catalogue" class="button button-dark">
                 Explore Catalogue
               </a>
-              <a href="#repair-studio" class="button button-light">
-                Repair Studio
+              <a href="/repairs/" class="button button-light">
+                Repair Pricing
               </a>
             </div>
 
@@ -381,12 +381,12 @@ function buildShellHtml() {
               and component-level faults alongside our retail store.
             </p>
             <div class="repair-studio-actions">
-              <button type="button" class="button button-accent" id="openRepairModalBtn">
-                Request Repair Assessment
-              </button>
-              <a href="#catalogue" class="button button-light" style="background: transparent; color: #F5F3EE; border-color: #3B423E;">
-                Browse Hardware Stock
+              <a href="/repairs/" class="button button-accent">
+                Explore Repair Prices
               </a>
+              <button type="button" class="button button-light" id="openRepairModalBtn" style="background: transparent; color: #F5F3EE; border-color: #3B423E;">
+                Walk-In Bench Info
+              </button>
             </div>
           </div>
 

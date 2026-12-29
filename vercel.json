@@ -17,6 +17,12 @@
     { "source": "/account", "destination": "/account.html" },
     { "source": "/account/", "destination": "/account.html" },
     { "source": "/notifications", "destination": "/notifications.html" },
-    { "source": "/notifications/", "destination": "/notifications.html" }
+    { "source": "/notifications/", "destination": "/notifications.html" },
+    { "source": "/repairs", "destination": "/repairs.html" },
+    { "source": "/repairs/", "destination": "/repairs.html" },
+    { "source": "/repairs/:path*", "destination": "/repairs.html" },
+    { "source": "/my-repair-appointments", "destination": "/my-repair-appointments.html" },
+    { "source": "/my-repair-appointments/", "destination": "/my-repair-appointments.html" },
+    { "source": "/my-repair-appointments/:path*", "destination": "/my-repair-appointments.html" }
   ]
 }

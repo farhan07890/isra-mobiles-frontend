@@ -235,6 +235,9 @@ export function renderAccountPage(container, customer) {
     <a href="/my-orders/" class="button button-dark account-orders-link">
       View My Orders ↗
     </a>
+    <a href="/my-repair-appointments/" class="button button-light account-orders-link">
+      My Repair Appointments ↗
+    </a>
     <a href="/notifications/" class="button button-light account-orders-link">
       View Notifications ↗
     </a>

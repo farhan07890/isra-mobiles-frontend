@@ -1,6 +1,7 @@
 
 import { fileURLToPath } from 'node:url'
 import { defineConfig } from 'vite'
+import { resolveProductionSiteOrigin, transformBrandMetadataHtml } from './src/brandMeta.js'
 
 function rewriteAppRoutes(req, res, next) {
   const pathname = req.url?.split('?')[0]
@@ -20,6 +21,12 @@ function rewriteAppRoutes(req, res, next) {
     req.url = '/login.html'
   } else if (pathname === '/notifications' || pathname === '/notifications/') {
     req.url = '/notifications.html'
+  } else if (
+    pathname === '/repairs' ||
+    pathname === '/repairs/' ||
+    (pathname?.startsWith('/repairs/') && pathname.endsWith('/'))
+  ) {
+    req.url = '/repairs.html'
   } else if (pathname === '/account' || pathname === '/account/') {
     req.url = '/account.html'
   } else if (
@@ -28,6 +35,12 @@ function rewriteAppRoutes(req, res, next) {
     (pathname?.startsWith('/my-orders/') && pathname.endsWith('/'))
   ) {
     req.url = '/my-orders.html'
+  } else if (
+    pathname === '/my-repair-appointments' ||
+    pathname === '/my-repair-appointments/' ||
+    (pathname?.startsWith('/my-repair-appointments/') && pathname.endsWith('/'))
+  ) {
+    req.url = '/my-repair-appointments.html'
   }
 
   next()
@@ -71,6 +84,10 @@ export default defineConfig({
           new URL('./notifications.html', import.meta.url)
         ),
         myOrders: fileURLToPath(new URL('./my-orders.html', import.meta.url)),
+        myRepairAppointments: fileURLToPath(
+          new URL('./my-repair-appointments.html', import.meta.url)
+        ),
+        repairs: fileURLToPath(new URL('./repairs.html', import.meta.url)),
       },
     },
   },
@@ -85,6 +102,14 @@ export default defineConfig({
 
       configurePreviewServer(server) {
         server.middlewares.use(rewriteAppRoutes)
+      },
+
+      transformIndexHtml(html, ctx) {
+        const siteOrigin = resolveProductionSiteOrigin(process.env)
+        return transformBrandMetadataHtml(html, {
+          filename: ctx?.filename || ctx?.path || '',
+          siteOrigin,
+        })
       },
     },
   ],

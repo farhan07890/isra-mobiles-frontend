@@ -1,6 +1,7 @@
 import { renderIconSvg } from './icons.js'
 import { resolveApiOrigin, resolveMediaUrl } from './catalogueFilters.js'
 import { formatPrice, getActiveVariants, getVariantStockInfo } from './productVariants.js'
+import { initFloatingWhatsAppButton } from './whatsapp.js'
 
 const API_ORIGIN = resolveApiOrigin()
 
@@ -40,7 +41,6 @@ export async function loadSharedStoreConfig() {
 export function renderSubpageHeader({ isHome = false, activeSection = '' } = {}) {
   const shopHref = isHome ? '#catalogue' : '/#catalogue'
   const categoriesHref = isHome ? '#categories' : '/#categories'
-  const repairsHref = isHome ? '#repair-studio' : '/#repair-studio'
   const aboutHref = isHome ? '#trust' : '/#trust'
 
   return `
@@ -62,9 +62,15 @@ export function renderSubpageHeader({ isHome = false, activeSection = '' } = {})
             ${renderIconSvg('menu', { size: 20 })}
           </button>
 
-          <a href="/" class="logo" aria-label="ISRA MOBILES Home">
-            <span class="logo-mark" aria-hidden="true"></span>
-            <span class="logo-word">ISRA <span>MOBILES</span></span>
+          <a href="/" class="logo" title="ISRA MOBILES Home">
+            <img
+              src="/brand-logo-navbar.png"
+              alt="ISRA MOBILES"
+              class="brand-logo-img navbar-brand-img"
+              width="615"
+              height="281"
+              decoding="async"
+            />
           </a>
         </div>
 
@@ -78,7 +84,7 @@ export function renderSubpageHeader({ isHome = false, activeSection = '' } = {})
           <a href="/" class="${isHome && !activeSection ? 'is-current' : ''}">Home</a>
           <a href="${shopHref}">Catalogue</a>
           <a href="${categoriesHref}">Categories</a>
-          <a href="${repairsHref}">Repairs</a>
+          <a href="/repairs/" class="${activeSection === 'repairs' ? 'is-current' : ''}"${activeSection === 'repairs' ? ' aria-current="page"' : ''}>Repairs</a>
           <a href="${aboutHref}">Studio</a>
         </nav>
 
@@ -139,6 +145,7 @@ export function renderAccountSectionNav(activeTab = 'account') {
   const tabs = [
     { id: 'account', label: 'Profile & Email', href: '/account/' },
     { id: 'orders', label: 'My Orders', href: '/my-orders/' },
+    { id: 'repairs', label: 'Repair Appointments', href: '/my-repair-appointments/' },
     { id: 'notifications', label: 'Notifications', href: '/notifications/' },
   ]
 
@@ -163,9 +170,16 @@ export function renderSiteFooter() {
     <footer class="site-footer" id="siteFooter">
       <div class="site-footer-inner">
         <div class="footer-brand-col">
-          <a href="/" class="logo footer-logo">
-            <span class="logo-mark" aria-hidden="true"></span>
-            <span class="logo-word">ISRA <span>MOBILES</span></span>
+          <a href="/" class="logo footer-logo" title="ISRA MOBILES Home">
+            <img
+              src="/brand-logo-footer.png"
+              alt="ISRA MOBILES — Precision Devices &amp; Repair Studio"
+              class="brand-logo-img footer-brand-img"
+              width="411"
+              height="150"
+              loading="lazy"
+              decoding="async"
+            />
           </a>
           <p class="footer-tagline">
             Smartphones, inspected refurbished devices, computing essentials, components, and precision repair services.
@@ -177,7 +191,7 @@ export function renderSiteFooter() {
           <a href="/#catalogue">All Hardware</a>
           <a href="/#categories">Five Hardware Divisions</a>
           <a href="/#divisions">Product Disciplines</a>
-          <a href="/#repair-studio">Device Repair Studio</a>
+          <a href="/repairs/">Repair Catalogue &amp; Pricing</a>
         </div>
 
         <div class="footer-col">
@@ -185,6 +199,7 @@ export function renderSiteFooter() {
           <a href="/cart/">Shopping Bag</a>
           <a href="/checkout/">Guest &amp; Member Checkout</a>
           <a href="/my-orders/">My Orders &amp; Tracking</a>
+          <a href="/my-repair-appointments/">Repair Appointments</a>
           <a href="/notifications/">Notifications</a>
           <a href="/account/">My Account</a>
         </div>
@@ -408,4 +423,6 @@ export function setupNavbarMenu(root = globalThis.document) {
       footerLocationEl.append(mapLink)
     })
   }
+
+  initFloatingWhatsAppButton(root)
 }
