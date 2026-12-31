@@ -1,5 +1,10 @@
-import { readCookie } from './auth.js'
 import { resolveApiOrigin, resolveMediaUrl } from './catalogueFilters.js'
+import {
+  clearCsrfTokenCache,
+  getCsrfToken,
+  isCsrfFailure,
+  readCookie,
+} from './csrf.js'
 
 export const REPAIR_BOOKING_DRAFT_STORAGE_KEY = 'isra_mobiles_repair_booking_draft'
 
@@ -133,39 +138,6 @@ async function fetchJsonSafely(
   }
 }
 
-async function resolveRepairCsrfToken({
-  fetchImpl = fetch,
-  apiOrigin = '',
-  forceRefresh = false,
-  readCookieFn = readCookie,
-} = {}) {
-  if (!forceRefresh) {
-    const fromCookie = readCookieFn('csrftoken')
-    if (fromCookie) {
-      return fromCookie
-    }
-  }
-  try {
-    const res = await fetchImpl(buildApiUrl('/api/auth/csrf/', apiOrigin), {
-      method: 'GET',
-      credentials: 'include',
-    })
-    if (!res.ok) {
-      return readCookieFn('csrftoken') || ''
-    }
-    const data = await res.json().catch(() => ({}))
-    return data?.csrfToken || readCookieFn('csrftoken') || ''
-  } catch {
-    return readCookieFn('csrftoken') || ''
-  }
-}
-
-function isCsrfFailure(responseStatus, data) {
-  if (responseStatus !== 403) return false
-  const detail = String(data?.detail || '').toLowerCase()
-  return detail.includes('csrf')
-}
-
 async function postAuthenticatedRepairJson(
   path,
   bodyObj,
@@ -176,11 +148,11 @@ async function postAuthenticatedRepairJson(
     errorLabel = 'repair appointment',
   } = {}
 ) {
-  const url = buildApiUrl(path, apiOrigin)
-  let csrfToken = await resolveRepairCsrfToken({
+  const resolvedOrigin = resolveApiOrigin(apiOrigin)
+  const url = buildApiUrl(path, resolvedOrigin)
+  let csrfToken = await getCsrfToken(false, {
     fetchImpl,
-    apiOrigin,
-    forceRefresh: false,
+    apiOrigin: resolvedOrigin,
     readCookieFn,
   })
 
@@ -219,10 +191,10 @@ async function postAuthenticatedRepairJson(
     }
 
     if (attempt === 0 && isCsrfFailure(response.status, data)) {
-      csrfToken = await resolveRepairCsrfToken({
+      clearCsrfTokenCache()
+      csrfToken = await getCsrfToken(true, {
         fetchImpl,
-        apiOrigin,
-        forceRefresh: true,
+        apiOrigin: resolvedOrigin,
         readCookieFn,
       })
       if (csrfToken) {

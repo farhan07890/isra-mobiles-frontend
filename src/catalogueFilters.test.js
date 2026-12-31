@@ -8,6 +8,7 @@ import {
   getPrimaryProductImage,
   getProductDisplayPricing,
   matchesCategoryFilter,
+  resolveApiOrigin,
   resolveMediaUrl,
 } from './catalogueFilters.js'
 
@@ -174,4 +175,37 @@ test('filterAndSortProducts supports search, stock toggle, and sorting', () => {
     priceDesc.map((p) => p.slug),
     ['iphone-17', 'thinkpad-workstation-14', 'samsung-galaxy-s22-refurbished']
   )
+})
+
+test('resolveApiOrigin normalizes trailing slashes and whitespace while preserving empty dev fallback', () => {
+  assert.equal(resolveApiOrigin(), '')
+  assert.equal(resolveApiOrigin('   '), '')
+  assert.equal(
+    resolveApiOrigin('  https://isramobileshops.onrender.com///  '),
+    'https://isramobileshops.onrender.com'
+  )
+  assert.equal(
+    resolveApiOrigin('http://127.0.0.1:8000/'),
+    'http://127.0.0.1:8000'
+  )
+})
+
+test('resolveMediaUrl resolves relative /media/ and Cloudinary/absolute URLs across local and Render origins', () => {
+  assert.equal(
+    resolveMediaUrl('/media/products/a.webp', 'https://isramobileshops.onrender.com'),
+    'https://isramobileshops.onrender.com/media/products/a.webp'
+  )
+  assert.equal(
+    resolveMediaUrl('media/payment_qr/qr.png', 'https://isramobileshops.onrender.com'),
+    'https://isramobileshops.onrender.com/media/payment_qr/qr.png'
+  )
+  assert.equal(
+    resolveMediaUrl('/media/payment_qr/qr.png', ''),
+    '/media/payment_qr/qr.png'
+  )
+  assert.equal(
+    resolveMediaUrl('https://res.cloudinary.com/demo/image/upload/v1/qr.png', 'https://isramobileshops.onrender.com'),
+    'https://res.cloudinary.com/demo/image/upload/v1/qr.png'
+  )
+  assert.equal(resolveMediaUrl('data:image/png;base64,abc', 'https://isramobileshops.onrender.com'), 'data:image/png;base64,abc')
 })

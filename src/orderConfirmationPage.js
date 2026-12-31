@@ -1,6 +1,7 @@
 import './style.css'
 import { initAuthNavbar } from './auth.js'
 import { initCartSync } from './cart.js'
+import { resolveApiOrigin, resolveMediaUrl } from './catalogueFilters.js'
 import {
   formatPickupDateDisplay,
   formatPickupTime12h,
@@ -16,15 +17,18 @@ import {
 } from './paymentHelpers.js'
 import { formatPrice, formatVariantLabel } from './productVariants.js'
 
+const API_ORIGIN = resolveApiOrigin()
+
 function buildConfirmedItemRow(item) {
   const row = document.createElement('div')
   row.className = 'checkout-summary-item'
 
   const imgBox = document.createElement('div')
   imgBox.className = 'checkout-summary-item-image'
-  if (item.product_image) {
+  const resolvedImage = resolveMediaUrl(item.product_image, API_ORIGIN)
+  if (resolvedImage) {
     const img = document.createElement('img')
-    img.src = item.product_image
+    img.src = resolvedImage
     img.alt = item.product_name
     imgBox.append(img)
   } else {

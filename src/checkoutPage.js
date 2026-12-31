@@ -1,5 +1,6 @@
 import './style.css'
-import { getCsrfToken, initAuthNavbar } from './auth.js'
+import { initAuthNavbar } from './auth.js'
+import { resolveApiOrigin, resolveMediaUrl } from './catalogueFilters.js'
 import {
   clearCart,
   getCartItemCount,
@@ -14,6 +15,7 @@ import {
   saveConfirmedOrder,
   validateCheckoutForm,
 } from './checkoutHelpers.js'
+import { fetchWithCsrfRetry } from './csrf.js'
 import {
   mountPickupCalendarWidget,
   mountPickupClockWidget,
@@ -23,8 +25,7 @@ import { renderSiteFooter, renderSubpageHeader, setupNavbarMenu } from './navbar
 import { runRazorpayCheckoutFlow } from './paymentHelpers.js'
 import { formatPrice, formatVariantLabel } from './productVariants.js'
 
-const API_ORIGIN =
-  (typeof import.meta !== 'undefined' && import.meta.env?.VITE_API_BASE_URL) || ''
+const API_ORIGIN = resolveApiOrigin()
 
 const ORDERS_API_BASE = `${API_ORIGIN}/api/orders`
 const DEFAULT_STORE_PICKUP_MAP_URL =
@@ -59,9 +60,10 @@ function buildSummaryItemRow(item) {
     imgBox.className = 'checkout-summary-item-image'
   }
 
-  if (item.productImage) {
+  const resolvedImage = resolveMediaUrl(item.productImage, API_ORIGIN)
+  if (resolvedImage) {
     const img = document.createElement('img')
-    img.src = item.productImage
+    img.src = resolvedImage
     img.alt = item.productName
     imgBox.append(img)
   } else {
@@ -745,22 +747,18 @@ export function renderCheckoutPage(root, initialConfig = null) {
     submitButton.textContent = 'Placing order...'
 
     try {
-      const headers = {
-        'Content-Type': 'application/json',
-      }
-      const csrfToken = await getCsrfToken()
-      if (csrfToken) {
-        headers['X-CSRFToken'] = csrfToken
-      }
-
-      const response = await fetch(`${ORDERS_API_BASE}/`, {
-        method: 'POST',
-        headers,
-        credentials: 'include',
-        body: JSON.stringify(payload),
-      })
-
-      const data = await response.json().catch(() => ({}))
+      const { response, data } = await fetchWithCsrfRetry(
+        `${ORDERS_API_BASE}/`,
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+          },
+          credentials: 'include',
+          body: JSON.stringify(payload),
+        },
+        { apiOrigin: API_ORIGIN }
+      )
 
       if (!response.ok) {
         const knownFields = new Set([

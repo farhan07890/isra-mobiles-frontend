@@ -1,20 +1,27 @@
+import { resolveApiOrigin } from './catalogueFilters.js'
+import {
+  clearCsrfTokenCache,
+  fetchWithCsrfRetry,
+  getCsrfToken,
+  isCsrfFailure,
+  readCookie,
+} from './csrf.js'
 import { syncNavbarNotifications } from './notifications.js'
 
-const API_ORIGIN =
-  (typeof import.meta !== 'undefined' && import.meta.env?.VITE_API_BASE_URL) || ''
+const API_ORIGIN = resolveApiOrigin()
 
+export { getCsrfToken, isCsrfFailure, readCookie }
 export const AUTH_API_BASE = `${API_ORIGIN}/api/auth`
 export const ORDERS_API_BASE = `${API_ORIGIN}/api/orders`
 export const AUTH_CHANGED_EVENT = 'isra:auth-changed'
 
-let cachedCsrfToken = ''
 let hasResolvedCustomer = false
 let cachedCustomer = null
 let inFlightCustomerPromise = null
 let navbarSyncBound = false
 
 export function resetAuthCache() {
-  cachedCsrfToken = ''
+  clearCsrfTokenCache()
   hasResolvedCustomer = false
   cachedCustomer = null
   inFlightCustomerPromise = null
@@ -37,71 +44,25 @@ function setCachedCustomer(customer) {
   }
 }
 
-export function readCookie(name) {
-  if (typeof globalThis.document === 'undefined' || !globalThis.document.cookie) {
-    return ''
-  }
-
-  const prefix = `${name}=`
-  const parts = globalThis.document.cookie.split(';')
-  for (const part of parts) {
-    const trimmed = part.trim()
-    if (trimmed.startsWith(prefix)) {
-      return decodeURIComponent(trimmed.slice(prefix.length))
-    }
-  }
-  return ''
-}
-
-export async function getCsrfToken(forceRefresh = false) {
-  if (!forceRefresh) {
-    const fromCookie = readCookie('csrftoken')
-    if (fromCookie) {
-      cachedCsrfToken = fromCookie
-      return fromCookie
-    }
-    if (cachedCsrfToken) {
-      return cachedCsrfToken
-    }
-  }
-
-  const response = await fetch(`${AUTH_API_BASE}/csrf/`, {
-    method: 'GET',
-    credentials: 'include',
-  })
-
-  if (!response.ok) {
-    return readCookie('csrftoken') || cachedCsrfToken
-  }
-
-  const data = await response.json().catch(() => ({}))
-  const token = data?.csrfToken || readCookie('csrftoken') || ''
-  if (token) {
-    cachedCsrfToken = token
-  }
-  return token
-}
-
 async function apiJsonRequest(url, options = {}) {
   const method = (options.method || 'GET').toUpperCase()
   const headers = { ...(options.headers || {}) }
 
   if (method !== 'GET' && method !== 'HEAD') {
     headers['Content-Type'] = headers['Content-Type'] || 'application/json'
-    const csrfToken = await getCsrfToken()
-    if (csrfToken) {
-      headers['X-CSRFToken'] = csrfToken
-    }
   }
 
-  const response = await fetch(url, {
-    ...options,
-    method,
-    headers,
-    credentials: 'include',
-  })
+  const { response, data } = await fetchWithCsrfRetry(
+    url,
+    {
+      ...options,
+      method,
+      headers,
+      credentials: 'include',
+    },
+    { apiOrigin: API_ORIGIN }
+  )
 
-  const data = await response.json().catch(() => ({}))
   return { ok: response.ok, status: response.status, data }
 }
 
@@ -193,7 +154,7 @@ export async function verifyOtp(email, otp) {
     body: JSON.stringify({ email, otp }),
   })
   if (result.ok) {
-    cachedCsrfToken = ''
+    clearCsrfTokenCache()
     setCachedCustomer(result.data?.customer || null)
   }
   return result
@@ -204,7 +165,7 @@ export async function logoutCustomer() {
     method: 'POST',
   })
   if (result.ok) {
-    cachedCsrfToken = ''
+    clearCsrfTokenCache()
     setCachedCustomer(null)
   }
   return result

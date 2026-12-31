@@ -10,12 +10,12 @@ import {
   removeFromCart,
   updateCartItemQuantity,
 } from './cart.js'
+import { resolveApiOrigin, resolveMediaUrl } from './catalogueFilters.js'
 import { renderSiteFooter, renderSubpageHeader, setupNavbarMenu } from './navbar.js'
 import { formatPrice, formatVariantLabel } from './productVariants.js'
 import { showToast } from './toast.js'
 
-const API_ORIGIN =
-  (typeof import.meta !== 'undefined' && import.meta.env?.VITE_API_BASE_URL) || ''
+const API_ORIGIN = resolveApiOrigin()
 
 function formatItemCountLabel(count) {
   return count === 1 ? '1 item' : `${count} items`
@@ -38,9 +38,10 @@ function buildCartItemElement(item, itemMeta = null, onStockNotice = null) {
     imageWrapper.href = productHref
   }
 
-  if (item.productImage) {
+  const resolvedImage = resolveMediaUrl(item.productImage, API_ORIGIN)
+  if (resolvedImage) {
     const img = document.createElement('img')
-    img.src = item.productImage
+    img.src = resolvedImage
     img.alt = item.productName
     imageWrapper.append(img)
   } else {

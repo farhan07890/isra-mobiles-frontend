@@ -3,44 +3,60 @@ import { fileURLToPath } from 'node:url'
 import { defineConfig } from 'vite'
 import { resolveProductionSiteOrigin, transformBrandMetadataHtml } from './src/brandMeta.js'
 
-function rewriteAppRoutes(req, res, next) {
-  const pathname = req.url?.split('?')[0]
-
+export function resolveMpaTarget(pathname = '') {
   if (pathname?.startsWith('/products/') && pathname.endsWith('/')) {
-    req.url = '/product.html'
-  } else if (pathname === '/cart' || pathname === '/cart/') {
-    req.url = '/cart.html'
-  } else if (pathname === '/checkout' || pathname === '/checkout/') {
-    req.url = '/checkout.html'
-  } else if (
+    return '/product.html'
+  }
+  if (pathname === '/cart' || pathname === '/cart/') {
+    return '/cart.html'
+  }
+  if (pathname === '/checkout' || pathname === '/checkout/') {
+    return '/checkout.html'
+  }
+  if (
     pathname === '/order-confirmation' ||
     pathname === '/order-confirmation/'
   ) {
-    req.url = '/order-confirmation.html'
-  } else if (pathname === '/login' || pathname === '/login/') {
-    req.url = '/login.html'
-  } else if (pathname === '/notifications' || pathname === '/notifications/') {
-    req.url = '/notifications.html'
-  } else if (
+    return '/order-confirmation.html'
+  }
+  if (pathname === '/login' || pathname === '/login/') {
+    return '/login.html'
+  }
+  if (pathname === '/notifications' || pathname === '/notifications/') {
+    return '/notifications.html'
+  }
+  if (
     pathname === '/repairs' ||
     pathname === '/repairs/' ||
     (pathname?.startsWith('/repairs/') && pathname.endsWith('/'))
   ) {
-    req.url = '/repairs.html'
-  } else if (pathname === '/account' || pathname === '/account/') {
-    req.url = '/account.html'
-  } else if (
+    return '/repairs.html'
+  }
+  if (pathname === '/account' || pathname === '/account/') {
+    return '/account.html'
+  }
+  if (
     pathname === '/my-orders' ||
     pathname === '/my-orders/' ||
     (pathname?.startsWith('/my-orders/') && pathname.endsWith('/'))
   ) {
-    req.url = '/my-orders.html'
-  } else if (
+    return '/my-orders.html'
+  }
+  if (
     pathname === '/my-repair-appointments' ||
     pathname === '/my-repair-appointments/' ||
     (pathname?.startsWith('/my-repair-appointments/') && pathname.endsWith('/'))
   ) {
-    req.url = '/my-repair-appointments.html'
+    return '/my-repair-appointments.html'
+  }
+  return ''
+}
+
+function rewriteAppRoutes(req, res, next) {
+  const pathname = req.url?.split('?')[0]
+  const rewrittenTarget = resolveMpaTarget(pathname)
+  if (rewrittenTarget) {
+    req.url = rewrittenTarget
   }
 
   next()
