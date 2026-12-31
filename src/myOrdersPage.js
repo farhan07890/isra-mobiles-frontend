@@ -7,7 +7,6 @@ import {
   initAuthNavbar,
 } from './auth.js'
 import { initCartSync } from './cart.js'
-import { resolveApiOrigin, resolveMediaUrl } from './catalogueFilters.js'
 import {
   formatPickupDateDisplay,
   formatPickupTime12h,
@@ -21,8 +20,6 @@ import {
 import { buildTrackingTimeline, getOrderStatusMeta } from './orderTracking.js'
 import { renderManualUpiSection } from './paymentHelpers.js'
 import { formatPrice, formatVariantLabel } from './productVariants.js'
-
-const API_ORIGIN = resolveApiOrigin()
 
 export function parseMyOrdersRoute(pathname = '/') {
   const cleaned = String(pathname || '/').replace(/\/+$/, '') || '/'
@@ -497,10 +494,9 @@ export function renderOrderDetail(container, order) {
 
     const imgBox = document.createElement('div')
     imgBox.className = 'checkout-summary-item-image'
-    const resolvedImage = resolveMediaUrl(item.product_image, API_ORIGIN)
-    if (resolvedImage) {
+    if (item.product_image) {
       const img = document.createElement('img')
-      img.src = resolvedImage
+      img.src = item.product_image
       img.alt = item.product_name
       imgBox.append(img)
     } else {

@@ -12,7 +12,6 @@ const LOCALHOST_HOST_RE = /^(localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\])$/i
 export function resolveProductionSiteOrigin(env = process.env) {
   const candidates = [
     env?.VITE_SITE_URL,
-    env?.CF_PAGES_URL,
     env?.URL,
     env?.VERCEL_PROJECT_PRODUCTION_URL
       ? `https://${String(env.VERCEL_PROJECT_PRODUCTION_URL).replace(/^https?:\/\//i, '')}`
@@ -46,7 +45,7 @@ export function getCanonicalRouteForHtml(filename = '') {
 
 /**
  * Enrich built HTML metadata with absolute OG/Twitter image URLs and canonical URLs
- * whenever a real production domain is configured during build (e.g. Cloudflare Pages, Netlify, or Vercel).
+ * whenever a real production domain is configured during build (e.g. Netlify CI URL).
  */
 export function transformBrandMetadataHtml(html, { filename = '', siteOrigin = '' } = {}) {
   const cleanOrigin = resolveProductionSiteOrigin({ VITE_SITE_URL: siteOrigin })

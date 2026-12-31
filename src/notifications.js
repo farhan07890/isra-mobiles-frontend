@@ -1,10 +1,41 @@
-import { resolveApiOrigin } from './catalogueFilters.js'
-import { fetchWithCsrfRetry, getCsrfToken } from './csrf.js'
-
-const API_ORIGIN = resolveApiOrigin()
+const API_ORIGIN =
+  (typeof import.meta !== 'undefined' && import.meta.env?.VITE_API_BASE_URL) || ''
 
 export const NOTIFICATIONS_API_BASE = `${API_ORIGIN}/api/notifications`
 export const NOTIFICATIONS_UPDATED_EVENT = 'isra:notifications-updated'
+
+function readCsrfCookie() {
+  if (typeof globalThis.document === 'undefined' || !globalThis.document.cookie) {
+    return ''
+  }
+  const prefix = 'csrftoken='
+  const parts = globalThis.document.cookie.split(';')
+  for (const part of parts) {
+    const trimmed = part.trim()
+    if (trimmed.startsWith(prefix)) {
+      return decodeURIComponent(trimmed.slice(prefix.length))
+    }
+  }
+  return ''
+}
+
+async function resolveCsrfToken(fetchImpl = fetch) {
+  const fromCookie = readCsrfCookie()
+  if (fromCookie) {
+    return fromCookie
+  }
+  try {
+    const res = await fetchImpl(`${API_ORIGIN}/api/auth/csrf/`, {
+      method: 'GET',
+      credentials: 'include',
+    })
+    if (!res.ok) return ''
+    const data = await res.json().catch(() => ({}))
+    return data?.csrfToken || readCsrfCookie() || ''
+  } catch {
+    return ''
+  }
+}
 
 export function formatNotificationBadgeCount(count) {
   const parsed = Number.parseInt(count, 10)
@@ -90,20 +121,21 @@ export async function markNotificationRead(
   } = {}
 ) {
   try {
-    const csrfFn = (forceRefresh = false) =>
-      !forceRefresh && csrfToken
-        ? csrfToken
-        : getCsrfToken(forceRefresh, { fetchImpl, apiOrigin: API_ORIGIN })
+    const token = csrfToken || (await resolveCsrfToken(fetchImpl))
+    const headers = { 'Content-Type': 'application/json' }
+    if (token) {
+      headers['X-CSRFToken'] = token
+    }
 
-    const { response, data } = await fetchWithCsrfRetry(
+    const response = await fetchImpl(
       `${apiBase}/${encodeURIComponent(notificationId)}/read/`,
       {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers,
         credentials: 'include',
-      },
-      { fetchImpl, csrfFn, apiOrigin: API_ORIGIN }
+      }
     )
+    const data = await response.json().catch(() => ({}))
     if (response.ok) {
       dispatchNotificationsUpdated({
         unreadCount: data.unread_count,
@@ -122,20 +154,18 @@ export async function markAllNotificationsRead({
   csrfToken = '',
 } = {}) {
   try {
-    const csrfFn = (forceRefresh = false) =>
-      !forceRefresh && csrfToken
-        ? csrfToken
-        : getCsrfToken(forceRefresh, { fetchImpl, apiOrigin: API_ORIGIN })
+    const token = csrfToken || (await resolveCsrfToken(fetchImpl))
+    const headers = { 'Content-Type': 'application/json' }
+    if (token) {
+      headers['X-CSRFToken'] = token
+    }
 
-    const { response, data } = await fetchWithCsrfRetry(
-      `${apiBase}/read-all/`,
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        credentials: 'include',
-      },
-      { fetchImpl, csrfFn, apiOrigin: API_ORIGIN }
-    )
+    const response = await fetchImpl(`${apiBase}/read-all/`, {
+      method: 'POST',
+      headers,
+      credentials: 'include',
+    })
+    const data = await response.json().catch(() => ({}))
     if (response.ok) {
       dispatchNotificationsUpdated({ unreadCount: 0, markedAll: true })
     }

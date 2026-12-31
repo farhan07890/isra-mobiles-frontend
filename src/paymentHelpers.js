@@ -1,8 +1,8 @@
-import { resolveApiOrigin, resolveMediaUrl } from './catalogueFilters.js'
-import { fetchWithCsrfRetry, getCsrfToken } from './csrf.js'
+import { getCsrfToken } from './auth.js'
 import { formatPrice } from './productVariants.js'
 
-const API_ORIGIN = resolveApiOrigin()
+const API_ORIGIN =
+  (typeof import.meta !== 'undefined' && import.meta.env?.VITE_API_BASE_URL) || ''
 
 export const PAYMENTS_API_BASE = `${API_ORIGIN}/api/payments`
 export const RAZORPAY_CHECKOUT_SCRIPT_URL = 'https://checkout.razorpay.com/v1/checkout.js'
@@ -96,25 +96,23 @@ async function paymentJsonFetch(
   if (guestToken) {
     headers['X-Order-Access-Token'] = guestToken
   }
-  const isMutation = method.toUpperCase() !== 'GET' && method.toUpperCase() !== 'HEAD'
-  if (isMutation) {
+  if (method !== 'GET' && method !== 'HEAD') {
     headers['Content-Type'] = 'application/json'
+    const csrfToken = await csrfFn()
+    if (csrfToken) {
+      headers['X-CSRFToken'] = csrfToken
+    }
   }
 
-  return fetchWithCsrfRetry(
-    url,
-    {
-      method,
-      headers,
-      credentials: 'include',
-      ...(body !== null ? { body: JSON.stringify(body) } : {}),
-    },
-    {
-      fetchImpl,
-      csrfFn,
-      apiOrigin: API_ORIGIN,
-    }
-  )
+  const response = await fetchImpl(url, {
+    method,
+    headers,
+    credentials: 'include',
+    ...(body !== null ? { body: JSON.stringify(body) } : {}),
+  })
+
+  const data = await response.json().catch(() => ({}))
+  return { response, data }
 }
 
 export async function initiateOnlinePayment(
@@ -797,10 +795,9 @@ export function renderManualUpiSection(
     const qrColumn = document.createElement('div')
     qrColumn.className = 'manual-upi-qr-card'
 
-    const resolvedQrUrl = resolveMediaUrl(qrConfig?.qr_image_url, API_ORIGIN)
-    if (resolvedQrUrl) {
+    if (qrConfig?.qr_image_url) {
       const qrImg = document.createElement('img')
-      qrImg.src = resolvedQrUrl
+      qrImg.src = qrConfig.qr_image_url
       qrImg.alt = qrConfig.merchant_name
         ? `${qrConfig.merchant_name} PhonePe Merchant QR`
         : 'ISRA MOBILES Merchant UPI QR'

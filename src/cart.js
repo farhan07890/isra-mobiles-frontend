@@ -1,4 +1,3 @@
-import { resolveApiOrigin, resolveMediaUrl } from './catalogueFilters.js'
 import {
   formatVariantLabel,
   getVariantStockInfo,
@@ -168,11 +167,10 @@ export function getCartSubtotal(items = getCartItems()) {
   return Math.round(total * 100) / 100
 }
 
-function resolveProductImage(product, apiOrigin = resolveApiOrigin()) {
+function resolveProductImage(product) {
   const images = Array.isArray(product?.images) ? product.images : []
   const selected = images.find((img) => img && img.is_primary) || images[0]
-  const rawUrl = typeof selected?.image === 'string' ? selected.image : ''
-  return resolveMediaUrl(rawUrl, apiOrigin)
+  return typeof selected?.image === 'string' ? selected.image : ''
 }
 
 /**

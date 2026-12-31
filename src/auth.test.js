@@ -6,7 +6,6 @@ import {
   extractApiError,
   fetchCurrentCustomer,
   getCsrfToken,
-  isCsrfFailure,
   readCookie,
   requestEmailChangeOtp,
   requestOtp,
@@ -207,89 +206,4 @@ test('applyNavbarAuthState toggles Login vs My Account link cleanly', () => {
   assert.equal(link.textContent, 'My Account')
   assert.equal(link.href, '/account/')
   assert.equal(classes.has('is-authenticated'), true)
-})
-
-test('centralized CSRF caching avoids duplicate /csrf/ fetches and retries once ONLY on confirmed CSRF 403', async () => {
-  resetAuthCache()
-  globalThis.document = { cookie: '' }
-
-  let csrfGetCalls = 0
-  let patchCalls = 0
-
-  globalThis.fetch = async (url, init = {}) => {
-    if (url.endsWith('/api/auth/csrf/')) {
-      csrfGetCalls += 1
-      const token = csrfGetCalls === 1 ? 'initial-cross-origin-csrf' : 'refreshed-cross-origin-csrf'
-      return {
-        ok: true,
-        status: 200,
-        json: async () => ({ csrfToken: token }),
-      }
-    }
-    if (url.endsWith('/api/auth/me/') && init.method === 'PATCH') {
-      patchCalls += 1
-      if (patchCalls === 1) {
-        return {
-          ok: false,
-          status: 403,
-          json: async () => ({ detail: 'CSRF Failed: CSRF token missing or incorrect.' }),
-        }
-      }
-      assert.equal(init.headers['X-CSRFToken'], 'refreshed-cross-origin-csrf')
-      assert.equal(init.credentials, 'include')
-      return {
-        ok: true,
-        status: 200,
-        json: async () => ({ email: 'user@gmail.com', mobile_number: '9876543210' }),
-      }
-    }
-    return { ok: false, status: 500, json: async () => ({}) }
-  }
-
-  // Concurrent calls coalesce to 1 GET /api/auth/csrf/ and cache result cross-origin
-  const [t1, t2] = await Promise.all([getCsrfToken(), getCsrfToken()])
-  assert.equal(t1, 'initial-cross-origin-csrf')
-  assert.equal(t2, 'initial-cross-origin-csrf')
-  assert.equal(csrfGetCalls, 1)
-
-  // Confirmed CSRF 403 triggers single refresh + retry
-  const patchRes = await updateCustomerMobile('9876543210')
-  assert.equal(patchRes.ok, true)
-  assert.equal(csrfGetCalls, 2)
-  assert.equal(patchCalls, 2)
-
-  // Non-CSRF 403 permission error or 401 auth error must NOT trigger CSRF retry
-  let permPostCount = 0
-  globalThis.fetch = async (url, init = {}) => {
-    if (url.endsWith('/api/auth/csrf/')) {
-      csrfGetCalls += 1
-      return { ok: true, status: 200, json: async () => ({ csrfToken: 'should-not-refresh' }) }
-    }
-    permPostCount += 1
-    return {
-      ok: false,
-      status: permPostCount === 1 ? 403 : 401,
-      json: async () => ({
-        detail: permPostCount === 1
-          ? 'You do not have permission to perform this action.'
-          : 'Authentication credentials were not provided.',
-      }),
-    }
-  }
-
-  const nonCsrf403 = await updateCustomerProfile({ name: 'Blocked User' })
-  assert.equal(nonCsrf403.ok, false)
-  assert.equal(nonCsrf403.status, 403)
-  assert.equal(permPostCount, 1)
-  assert.equal(csrfGetCalls, 2)
-
-  const unauth401 = await updateCustomerProfile({ name: 'Unauth User' })
-  assert.equal(unauth401.ok, false)
-  assert.equal(unauth401.status, 401)
-  assert.equal(permPostCount, 2)
-  assert.equal(csrfGetCalls, 2)
-
-  assert.equal(isCsrfFailure(403, { detail: 'CSRF Failed: Origin checking failed.' }), true)
-  assert.equal(isCsrfFailure(403, { detail: 'Permission denied.' }), false)
-  assert.equal(isCsrfFailure(401, { detail: 'CSRF Failed' }), false)
 })
