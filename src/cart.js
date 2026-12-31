@@ -351,6 +351,8 @@ export function reconcileCartWithProducts(
     return {
       items: currentItems,
       issues: [],
+      priceChanges: [],
+      hasPriceChanges: false,
       blockedCheckout: false,
       metaByKey: {},
     }
@@ -364,6 +366,7 @@ export function reconcileCartWithProducts(
   })
 
   const issues = []
+  const priceChanges = []
   const metaByKey = {}
   let blockedCheckout = false
   let changed = false
@@ -391,6 +394,7 @@ export function reconcileCartWithProducts(
         status: 'unavailable',
         availableStock: 0,
         message,
+        priceChanged: false,
       }
       if (item.availableStock !== 0) {
         changed = true
@@ -398,20 +402,85 @@ export function reconcileCartWithProducts(
       return { ...item, availableStock: 0 }
     }
 
+    const updatedItem = { ...item }
+
+    if (typeof product.name === 'string' && product.name.trim() && product.name.trim() !== item.productName) {
+      updatedItem.productName = product.name.trim()
+      changed = true
+    }
+    if (typeof product.slug === 'string' && product.slug.trim() && product.slug.trim() !== item.productSlug) {
+      updatedItem.productSlug = product.slug.trim()
+      changed = true
+    }
+    const liveImage = resolveProductImage(product)
+    if (liveImage && liveImage !== item.productImage) {
+      updatedItem.productImage = liveImage
+      changed = true
+    }
+    if (typeof liveVariant.sku === 'string' && liveVariant.sku.trim() && liveVariant.sku.trim() !== item.variantSku) {
+      updatedItem.variantSku = liveVariant.sku.trim()
+      changed = true
+    }
+    if (liveVariant.attributes && typeof liveVariant.attributes === 'object') {
+      const cleanedAttrs = sanitizeAttributes(liveVariant.attributes)
+      if (JSON.stringify(cleanedAttrs) !== JSON.stringify(item.variantAttributes || {})) {
+        updatedItem.variantAttributes = cleanedAttrs
+        changed = true
+      }
+    }
+
+    const updatedVariantLabel = formatVariantLabel({
+      attributes: updatedItem.variantAttributes,
+      sku: updatedItem.variantSku,
+    })
+
+    const previousPrice = parsePrice(item.unitPrice)
+    const livePrice = parsePrice(liveVariant.price)
+    let itemPriceChanged = false
+    if (
+      livePrice !== null &&
+      livePrice >= 0 &&
+      (previousPrice === null || Math.abs(livePrice - previousPrice) > 0.001)
+    ) {
+      updatedItem.unitPrice = livePrice
+      changed = true
+      if (previousPrice !== null) {
+        itemPriceChanged = true
+        priceChanges.push({
+          key,
+          productId: item.productId,
+          variantId: item.variantId,
+          productName: updatedItem.productName,
+          variantLabel: updatedVariantLabel,
+          sku: updatedItem.variantSku,
+          previousPrice,
+          currentPrice: livePrice,
+        })
+      }
+    }
+
     const stockInfo = getVariantStockInfo(liveVariant)
     const availableStock = stockInfo.availableStock
-    const updatedItem = { ...item }
 
     if (availableStock !== null && item.availableStock !== availableStock) {
       updatedItem.availableStock = availableStock
       changed = true
     }
 
+    const priceMeta = itemPriceChanged
+      ? {
+          priceChanged: true,
+          previousPrice,
+          currentPrice: livePrice,
+        }
+      : { priceChanged: false }
+
     if (!stockInfo.inStock || availableStock === 0) {
       blockedCheckout = true
-      const message = `${item.productName} (${variantLabel}) is now out of stock. Remove it to proceed to checkout.`
+      const message = `${updatedItem.productName} (${updatedVariantLabel}) is now out of stock. Remove it to proceed to checkout.`
       issues.push(message)
       metaByKey[key] = {
+        ...priceMeta,
         status: 'out_of_stock',
         availableStock: 0,
         message,
@@ -423,9 +492,10 @@ export function reconcileCartWithProducts(
       const previousQty = item.quantity
       updatedItem.quantity = availableStock
       changed = true
-      const message = `Stock for ${item.productName} (${variantLabel}) changed to ${availableStock} available unit(s); quantity adjusted from ${previousQty} to ${availableStock}.`
+      const message = `Stock for ${updatedItem.productName} (${updatedVariantLabel}) changed to ${availableStock} available unit(s); quantity adjusted from ${previousQty} to ${availableStock}.`
       issues.push(message)
       metaByKey[key] = {
+        ...priceMeta,
         status: 'adjusted',
         availableStock,
         message,
@@ -434,6 +504,7 @@ export function reconcileCartWithProducts(
     }
 
     metaByKey[key] = {
+      ...priceMeta,
       status: stockInfo.stockStatus,
       availableStock,
       message: stockInfo.lowStock
@@ -449,6 +520,8 @@ export function reconcileCartWithProducts(
   return {
     items: finalItems,
     issues,
+    priceChanges,
+    hasPriceChanges: priceChanges.length > 0,
     blockedCheckout,
     metaByKey,
   }

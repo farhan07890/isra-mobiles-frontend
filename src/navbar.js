@@ -1,4 +1,5 @@
 import { renderIconSvg } from './icons.js'
+import { DEFAULT_STORE_PICKUP_MAP_URL } from './businessInfo.js'
 import { resolveApiOrigin, resolveMediaUrl } from './catalogueFilters.js'
 import { formatPrice, getActiveVariants, getVariantStockInfo } from './productVariants.js'
 import { initFloatingWhatsAppButton } from './whatsapp.js'
@@ -197,7 +198,7 @@ export function renderSiteFooter() {
         <div class="footer-col">
           <span class="footer-col-title">Customer Services</span>
           <a href="/cart/">Shopping Bag</a>
-          <a href="/checkout/">Guest &amp; Member Checkout</a>
+          <a href="/checkout/">Online Checkout</a>
           <a href="/my-orders/">My Orders &amp; Tracking</a>
           <a href="/my-repair-appointments/">Repair Appointments</a>
           <a href="/notifications/">Notifications</a>
@@ -205,11 +206,22 @@ export function renderSiteFooter() {
         </div>
 
         <div class="footer-col">
+          <span class="footer-col-title">Information &amp; Policies</span>
+          <a href="/about/">About Us</a>
+          <a href="/contact/">Contact Us</a>
+          <a href="/pricing/">Pricing Details</a>
+          <a href="/terms/">Terms &amp; Conditions</a>
+          <a href="/privacy/">Privacy Policy</a>
+          <a href="/refund-policy/">Refund &amp; Cancellation Policy</a>
+          <a href="/shipping-policy/">Shipping &amp; Delivery Policy</a>
+        </div>
+
+        <div class="footer-col">
           <span class="footer-col-title">Store &amp; Pickup</span>
           <p class="footer-store-location" id="footerStoreLocation">
             Store pickup location appears here once configured.
           </p>
-          <a href="/login/">Email OTP Sign In</a>
+          <a href="/login/">Customer Sign In</a>
           <a href="/#repair-studio">Walk-In Bench Overview</a>
         </div>
       </div>
@@ -415,8 +427,7 @@ export function setupNavbarMenu(root = globalThis.document) {
       footerLocationEl.append(addrText, document.createElement('br'))
       const mapLink = document.createElement('a')
       mapLink.href =
-        cfg?.store_pickup_map_url ||
-        'https://maps.app.goo.gl/PguY9VrjvK2APnUy8?g_st=ac'
+        cfg?.store_pickup_map_url || DEFAULT_STORE_PICKUP_MAP_URL
       mapLink.target = '_blank'
       mapLink.rel = 'noopener noreferrer'
       mapLink.textContent = 'View Store on Google Maps ↗'

@@ -1,7 +1,7 @@
 import {
   formatPickupDateDisplay,
   formatPickupTime12h,
-  getTodayLocalIsoDate,
+  getShopDateTimeParts,
 } from './checkoutHelpers.js'
 
 const MONTH_NAMES = [
@@ -101,10 +101,10 @@ export function getClockDialItems(mode = 'hour') {
 export function mountPickupCalendarWidget(container, hiddenInput, onDateSelected) {
   if (!container || !hiddenInput) return null
 
-  const now = new Date()
-  const todayIso = getTodayLocalIsoDate(now)
-  const minYear = now.getFullYear()
-  const minMonth = now.getMonth()
+  const shopNow = getShopDateTimeParts(new Date())
+  const todayIso = shopNow.isoDate
+  const minYear = shopNow.year
+  const minMonth = shopNow.monthIndex
   const maxDate = new Date(minYear, minMonth + 6, 1)
   const maxYear = maxDate.getFullYear()
   const maxMonth = maxDate.getMonth()

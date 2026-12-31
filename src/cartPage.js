@@ -1,5 +1,9 @@
 import './style.css'
-import { initAuthNavbar } from './auth.js'
+import {
+  AUTH_CHANGED_EVENT,
+  fetchCurrentCustomer,
+  initAuthNavbar,
+} from './auth.js'
 import {
   getCartItemCount,
   getCartItemSubtotal,
@@ -10,6 +14,10 @@ import {
   removeFromCart,
   updateCartItemQuantity,
 } from './cart.js'
+import {
+  isCustomerAuthenticated,
+  resolveCheckoutEntryUrl,
+} from './checkoutHelpers.js'
 import { renderSiteFooter, renderSubpageHeader, setupNavbarMenu } from './navbar.js'
 import { formatPrice, formatVariantLabel } from './productVariants.js'
 import { showToast } from './toast.js'
@@ -103,6 +111,13 @@ function buildCartItemElement(item, itemMeta = null, onStockNotice = null) {
   unitPriceLine.className = 'cart-item-unit-price'
   unitPriceLine.textContent = `Unit price: ${formatPrice(item.unitPrice)}`
   details.append(unitPriceLine)
+
+  if (itemMeta?.priceChanged && Number.isFinite(itemMeta.previousPrice)) {
+    const priceBadge = document.createElement('span')
+    priceBadge.className = 'cart-item-price-badge'
+    priceBadge.textContent = `Price updated from ${formatPrice(itemMeta.previousPrice)} to ${formatPrice(itemMeta.currentPrice ?? item.unitPrice)}`
+    details.append(priceBadge)
+  }
 
   if (stockStatusKey === 'out_of_stock' || stockStatusKey === 'unavailable') {
     const badge = document.createElement('span')
@@ -206,7 +221,9 @@ export function renderCartPage(
   container,
   countTextEl,
   items = getCartItems(),
-  validationState = null
+  validationState = null,
+  customer = null,
+  authResolved = false
 ) {
   if (!container) {
     return
@@ -269,6 +286,38 @@ export function renderCartPage(
     stockAlert.hidden = true
   }
 
+  const priceAlert = document.createElement('div')
+  priceAlert.id = 'cartPriceAlert'
+  priceAlert.className = 'cart-price-alert'
+  priceAlert.setAttribute('role', 'status')
+
+  const priceChanges = Array.isArray(validationState?.priceChanges)
+    ? validationState.priceChanges
+    : []
+  const refreshWarning = validationState?.refreshWarning || ''
+
+  if (priceChanges.length > 0 || refreshWarning) {
+    if (priceChanges.length > 0) {
+      const lead = document.createElement('strong')
+      lead.textContent =
+        'Live catalogue price update applied to your shopping bag:'
+      priceAlert.append(lead)
+      priceChanges.forEach((change) => {
+        const line = document.createElement('p')
+        const label = change.variantLabel ? ` (${change.variantLabel})` : ''
+        line.textContent = `${change.productName}${label}: ${formatPrice(change.previousPrice)} → ${formatPrice(change.currentPrice)}`
+        priceAlert.append(line)
+      })
+    }
+    if (refreshWarning) {
+      const warn = document.createElement('p')
+      warn.textContent = refreshWarning
+      priceAlert.append(warn)
+    }
+  } else {
+    priceAlert.hidden = true
+  }
+
   function showInlineStockNotice(message) {
     if (!message) return
     stockAlert.replaceChildren()
@@ -290,7 +339,7 @@ export function renderCartPage(
     )
   })
 
-  leftCol.append(stockAlert, itemsList)
+  leftCol.append(stockAlert, priceAlert, itemsList)
 
   const summary = document.createElement('aside')
   summary.className = 'cart-summary'
@@ -324,10 +373,15 @@ export function renderCartPage(
   subtotalValue.textContent = formatPrice(subtotal)
   subtotalRow.append(subtotalLabel, subtotalValue)
 
+  const isAuthed = isCustomerAuthenticated(customer)
   const summaryNote = document.createElement('p')
   summaryNote.className = 'cart-summary-note'
   summaryNote.textContent =
-    'Guest checkout is available — no account or login required.'
+    authResolved && !isAuthed
+      ? 'Sign in with Google or Gmail OTP before checkout — your shopping bag stays saved.'
+      : isAuthed
+        ? 'Signed in — proceed to checkout to complete your order.'
+        : 'Your shopping bag stays saved across sign-in and checkout.'
 
   const isCheckoutBlocked = Boolean(validationState?.blockedCheckout)
   let checkoutControl
@@ -340,9 +394,26 @@ export function renderCartPage(
     checkoutControl.textContent = 'Remove Out-of-Stock Items to Checkout'
   } else {
     checkoutControl = document.createElement('a')
-    checkoutControl.href = '/checkout/'
+    checkoutControl.href = authResolved
+      ? resolveCheckoutEntryUrl(customer)
+      : '/checkout/'
     checkoutControl.className = 'button button-dark cart-checkout-button'
     checkoutControl.textContent = 'Proceed to Checkout ↗'
+    checkoutControl.addEventListener('click', async (event) => {
+      if (authResolved) {
+        const targetUrl = resolveCheckoutEntryUrl(customer)
+        if (targetUrl !== '/checkout/') {
+          event.preventDefault()
+          window.location.href = targetUrl
+        }
+        return
+      }
+      event.preventDefault()
+      checkoutControl.setAttribute('aria-busy', 'true')
+      const resolved = await fetchCurrentCustomer()
+      checkoutControl.removeAttribute('aria-busy')
+      window.location.href = resolveCheckoutEntryUrl(resolved)
+    })
   }
 
   const continueLink = document.createElement('a')
@@ -392,17 +463,31 @@ if (typeof document !== 'undefined') {
     `
 
     setupNavbarMenu(document)
-    initAuthNavbar(document)
 
     const cartContent = document.querySelector('#cartContent')
     const countTextEl = document.querySelector('#cartItemCountText')
 
     let liveProducts = null
     let stickyNoticesByKey = {}
+    let stickyPriceChangesByKey = {}
+    let catalogueRefreshWarning = ''
+    let currentCustomer = null
+    let authResolved = false
 
     const computeValidationState = (items) => {
-      if (!liveProducts || !items.length) {
+      if (!items.length) {
         return null
+      }
+      if (!liveProducts) {
+        return catalogueRefreshWarning
+          ? {
+              items,
+              issues: [],
+              priceChanges: [],
+              metaByKey: {},
+              refreshWarning: catalogueRefreshWarning,
+            }
+          : null
       }
       const reconciled = reconcileCartWithProducts(liveProducts, items, {
         persist: false,
@@ -416,9 +501,32 @@ if (typeof document !== 'undefined') {
       const mergedIssues = Array.from(
         new Set([...activeSticky, ...reconciled.issues])
       )
+
+      const mergedPriceChangesByKey = { ...stickyPriceChangesByKey }
+      ;(reconciled.priceChanges || []).forEach((entry) => {
+        mergedPriceChangesByKey[entry.key] = entry
+      })
+      const activePriceChanges = Object.entries(mergedPriceChangesByKey)
+        .filter(([key]) => activeKeys.has(key))
+        .map(([, entry]) => entry)
+
+      const enrichedMetaByKey = { ...(reconciled.metaByKey || {}) }
+      activePriceChanges.forEach((entry) => {
+        enrichedMetaByKey[entry.key] = {
+          ...(enrichedMetaByKey[entry.key] || {}),
+          priceChanged: true,
+          previousPrice: entry.previousPrice,
+          currentPrice: entry.currentPrice,
+        }
+      })
+
       return {
         ...reconciled,
         issues: mergedIssues,
+        priceChanges: activePriceChanges,
+        hasPriceChanges: activePriceChanges.length > 0,
+        metaByKey: enrichedMetaByKey,
+        refreshWarning: catalogueRefreshWarning,
       }
     }
 
@@ -427,15 +535,61 @@ if (typeof document !== 'undefined') {
         cartContent,
         countTextEl,
         items,
-        computeValidationState(items)
+        computeValidationState(items),
+        currentCustomer,
+        authResolved
       )
     })
+
+    initAuthNavbar(document).then((customer) => {
+      currentCustomer = customer
+      authResolved = true
+      const items = getCartItems()
+      renderCartPage(
+        cartContent,
+        countTextEl,
+        items,
+        computeValidationState(items),
+        currentCustomer,
+        authResolved
+      )
+    })
+
+    if (typeof window !== 'undefined') {
+      window.addEventListener(AUTH_CHANGED_EVENT, (evt) => {
+        currentCustomer = evt?.detail?.customer || null
+        authResolved = true
+        const items = getCartItems()
+        renderCartPage(
+          cartContent,
+          countTextEl,
+          items,
+          computeValidationState(items),
+          currentCustomer,
+          authResolved
+        )
+      })
+    }
 
     if (getCartItems().length > 0 && typeof fetch === 'function') {
       fetch(`${API_ORIGIN}/api/products/`)
         .then((res) => (res.ok ? res.json() : null))
         .then((products) => {
-          if (!Array.isArray(products)) return
+          if (!Array.isArray(products)) {
+            catalogueRefreshWarning =
+              'Could not refresh live catalogue prices right now. Prices and stock will be verified at checkout.'
+            const items = getCartItems()
+            renderCartPage(
+              cartContent,
+              countTextEl,
+              items,
+              computeValidationState(items),
+              currentCustomer,
+              authResolved
+            )
+            return
+          }
+          catalogueRefreshWarning = ''
           liveProducts = products
           const reconciled = reconcileCartWithProducts(products, getCartItems(), {
             persist: true,
@@ -446,9 +600,32 @@ if (typeof document !== 'undefined') {
               stickyNoticesByKey[key] = meta.message
             }
           })
-          renderCartPage(cartContent, countTextEl, reconciled.items, reconciled)
+          stickyPriceChangesByKey = {}
+          ;(reconciled.priceChanges || []).forEach((change) => {
+            stickyPriceChangesByKey[change.key] = change
+          })
+          renderCartPage(
+            cartContent,
+            countTextEl,
+            reconciled.items,
+            computeValidationState(reconciled.items),
+            currentCustomer,
+            authResolved
+          )
         })
-        .catch(() => {})
+        .catch(() => {
+          catalogueRefreshWarning =
+            'Could not refresh live catalogue prices right now. Prices and stock will be verified at checkout.'
+          const items = getCartItems()
+          renderCartPage(
+            cartContent,
+            countTextEl,
+            items,
+            computeValidationState(items),
+            currentCustomer,
+            authResolved
+          )
+        })
     }
   }
 }

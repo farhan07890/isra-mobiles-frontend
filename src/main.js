@@ -99,15 +99,15 @@ const OPERATIONAL_STANDARDS = [
   },
   {
     index: '02',
-    title: 'Guest Checkout or OTP Account',
+    title: 'Google Sign-In & Email OTP Account',
     description:
-      'Place an order directly as a guest with Indian mobile verification, or sign in via mobile OTP to view your order timeline.',
+      'Sign in quickly with Google Sign-In or Gmail Email OTP to place orders and follow your live order timeline in My Orders.',
   },
   {
     index: '03',
-    title: 'Verified Razorpay & Store Settlement',
+    title: 'Verified Online Payments & Store Pickup',
     description:
-      'Online payments use Razorpay Checkout with constant-time server signature verification; store pickup orders stay traceable in real time.',
+      'Orders support online payments via Razorpay Checkout or PhonePe / UPI QR verification, with Store Pickup or serviceable PIN-zone delivery.',
   },
 ]
 
@@ -758,7 +758,7 @@ function renderCatalogueGrid() {
       <div class="catalogue-empty-state">
         <p class="eyebrow">Connection Error</p>
         <h3>Unable to load hardware catalogue</h3>
-        <p>${catalogueState.loadError}</p>
+        <p id="catalogueLoadErrorText"></p>
         <div class="orders-state-actions">
           <button type="button" class="button button-dark" id="retryCatalogueLoadBtn">
             Retry Catalogue
@@ -766,6 +766,10 @@ function renderCatalogueGrid() {
         </div>
       </div>
     `
+    const errTextEl = document.getElementById('catalogueLoadErrorText')
+    if (errTextEl) {
+      errTextEl.textContent = catalogueState.loadError
+    }
     document.getElementById('retryCatalogueLoadBtn')?.addEventListener('click', () => {
       void fetchCatalogueProducts()
     })

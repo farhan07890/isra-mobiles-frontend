@@ -2,7 +2,9 @@ import './style.css'
 import {
   buildLoginRedirectUrl,
   extractApiError,
+  fetchAuthConfig,
   initAuthNavbar,
+  linkGoogleAccount,
   logoutCustomer,
   requestEmailChangeOtp,
   updateCustomerProfile,
@@ -10,6 +12,7 @@ import {
 } from './auth.js'
 import { initCartSync } from './cart.js'
 import { normalizeIndianMobile } from './checkoutHelpers.js'
+import { mountGoogleSignInButton } from './googleSignIn.js'
 import {
   renderAccountSectionNav,
   renderSiteFooter,
@@ -170,6 +173,19 @@ export function renderAccountPage(container, customer) {
       <span id="accountEmailVerifiedBadge" class="account-verified-badge" hidden>Verified</span>
     </div>
 
+    <div id="accountGoogleLinkBox" class="account-google-box">
+      <div class="account-google-header">
+        <div>
+          <span class="account-email-label">Google Sign-In</span>
+          <strong id="accountGoogleStatusValue" class="account-email-value">Checking status…</strong>
+        </div>
+        <span id="accountGoogleLinkedBadge" class="account-verified-badge" hidden>Linked</span>
+      </div>
+      <p id="accountGoogleHelpText" class="account-field-hint"></p>
+      <div id="accountGoogleLinkBanner" class="auth-message" role="status" aria-live="polite" hidden></div>
+      <div id="accountGoogleLinkMount" class="auth-google-button-wrap" hidden></div>
+    </div>
+
     <div id="accountEmailMessageBanner" class="auth-message" role="status" aria-live="polite" hidden></div>
 
     <form id="accountEmailRequestForm" class="account-email-form" novalidate>
@@ -272,6 +288,11 @@ export function renderAccountPage(container, customer) {
 
   const sectionEmailValueEl = emailCard.querySelector('#accountSectionEmailValue')
   const verifiedBadgeEl = emailCard.querySelector('#accountEmailVerifiedBadge')
+  const googleStatusValueEl = emailCard.querySelector('#accountGoogleStatusValue')
+  const googleLinkedBadgeEl = emailCard.querySelector('#accountGoogleLinkedBadge')
+  const googleHelpTextEl = emailCard.querySelector('#accountGoogleHelpText')
+  const googleLinkBanner = emailCard.querySelector('#accountGoogleLinkBanner')
+  const googleLinkMount = emailCard.querySelector('#accountGoogleLinkMount')
   const emailMessageBanner = emailCard.querySelector('#accountEmailMessageBanner')
   const emailRequestForm = emailCard.querySelector('#accountEmailRequestForm')
   const newEmailInput = emailCard.querySelector('#accountNewEmailInput')
@@ -284,6 +305,89 @@ export function renderAccountPage(container, customer) {
   const cancelEmailChangeBtn = emailCard.querySelector('#cancelEmailChangeBtn')
 
   const logoutBtn = sessionCard.querySelector('#accountLogoutButton')
+
+  let isGoogleLinking = false
+  let cachedGoogleClientId = ''
+
+  function refreshGoogleLinkUi() {
+    const currentEmail = currentCustomer.email || ''
+    const hasVerifiedEmail = Boolean(
+      currentEmail && currentCustomer.is_email_verified === true
+    )
+
+    if (currentCustomer.has_google_linked) {
+      googleStatusValueEl.textContent = currentEmail || 'Connected'
+      googleLinkedBadgeEl.hidden = false
+      googleHelpTextEl.textContent =
+        'You can sign in with either Continue with Google or Email OTP.'
+      googleLinkMount.hidden = true
+      googleLinkMount.replaceChildren()
+      return
+    }
+
+    googleLinkedBadgeEl.hidden = true
+    if (!hasVerifiedEmail) {
+      googleStatusValueEl.textContent = 'Not linked'
+      googleHelpTextEl.textContent =
+        'Verify your email address with OTP below before linking a Google account.'
+      googleLinkMount.hidden = true
+      return
+    }
+
+    if (!cachedGoogleClientId) {
+      googleStatusValueEl.textContent = 'Unavailable'
+      googleHelpTextEl.textContent =
+        'Google Sign-In is not configured for this environment yet.'
+      googleLinkMount.hidden = true
+      return
+    }
+
+    googleStatusValueEl.textContent = 'Not linked'
+    googleHelpTextEl.textContent = `Link your Google account (${currentEmail}) explicitly below for one-click sign-in next time.`
+    googleLinkMount.hidden = false
+
+    mountGoogleSignInButton({
+      container: googleLinkMount,
+      clientId: cachedGoogleClientId,
+      text: 'continue_with',
+      onCredential: async (credential) => {
+        if (isGoogleLinking) return
+        isGoogleLinking = true
+        setBannerState(googleLinkBanner, 'Verifying & linking Google account…', false)
+        try {
+          const res = await linkGoogleAccount(credential)
+          if (!res.ok) {
+            if (res.status === 401 && res.data?.code !== 'invalid_google_token') {
+              window.location.href = buildLoginRedirectUrl('/account/')
+              return
+            }
+            setBannerState(
+              googleLinkBanner,
+              extractApiError(res.data, 'Unable to link Google account.'),
+              true
+            )
+            return
+          }
+          if (res.data?.customer) {
+            currentCustomer = res.data.customer
+          }
+          syncCustomerDisplay()
+          setBannerState(googleLinkBanner, 'Google account linked successfully.', false)
+        } catch {
+          setBannerState(
+            googleLinkBanner,
+            'Unable to connect to the server to link Google.',
+            true
+          )
+        } finally {
+          isGoogleLinking = false
+        }
+      },
+      onError: (msg) => {
+        setBannerState(googleLinkBanner, msg, true)
+      },
+    })
+  }
 
   function syncCustomerDisplay() {
     const cleanName =
@@ -300,9 +404,13 @@ export function renderAccountPage(container, customer) {
     mobileInput.value = currentCustomer.mobile_number || ''
 
     const currentEmail = currentCustomer.email || ''
+    const isVerified = Boolean(currentEmail && currentCustomer.is_email_verified === true)
     emailDisplayEl.textContent = currentEmail || 'Not linked yet'
     sectionEmailValueEl.textContent = currentEmail || 'Not added yet'
     verifiedBadgeEl.hidden = !currentEmail
+    verifiedBadgeEl.textContent = isVerified ? 'Verified' : 'Unverified'
+    verifiedBadgeEl.classList.toggle('is-unverified', !isVerified)
+    refreshGoogleLinkUi()
   }
 
   function updateResendButton() {
@@ -344,6 +452,13 @@ export function renderAccountPage(container, customer) {
   if (displayName) {
     nameEl.textContent = displayName
   }
+
+  fetchAuthConfig().then((cfg) => {
+    if (cfg?.google_sign_in_enabled && cfg?.google_oauth_client_id) {
+      cachedGoogleClientId = cfg.google_oauth_client_id
+    }
+    refreshGoogleLinkUi()
+  })
 
   profileForm.addEventListener('submit', async (event) => {
     event.preventDefault()

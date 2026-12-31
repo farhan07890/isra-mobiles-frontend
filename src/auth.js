@@ -8,6 +8,7 @@ export const ORDERS_API_BASE = `${API_ORIGIN}/api/orders`
 export const AUTH_CHANGED_EVENT = 'isra:auth-changed'
 
 let cachedCsrfToken = ''
+let cachedAuthConfig = null
 let hasResolvedCustomer = false
 let cachedCustomer = null
 let inFlightCustomerPromise = null
@@ -15,6 +16,7 @@ let navbarSyncBound = false
 
 export function resetAuthCache() {
   cachedCsrfToken = ''
+  cachedAuthConfig = null
   hasResolvedCustomer = false
   cachedCustomer = null
   inFlightCustomerPromise = null
@@ -180,6 +182,58 @@ export async function fetchCurrentCustomer({ force = false } = {}) {
   return inFlightCustomerPromise
 }
 
+export async function fetchAuthConfig({ force = false } = {}) {
+  if (!force && cachedAuthConfig) {
+    return cachedAuthConfig
+  }
+  const envClientId =
+    (typeof import.meta !== 'undefined' && import.meta.env?.VITE_GOOGLE_OAUTH_CLIENT_ID) || ''
+  try {
+    const result = await apiJsonRequest(`${AUTH_API_BASE}/config/`, {
+      method: 'GET',
+    })
+    if (result.ok && result.data) {
+      const clientId = String(result.data.google_oauth_client_id || envClientId || '').trim()
+      cachedAuthConfig = {
+        google_sign_in_enabled: Boolean(result.data.google_sign_in_enabled && clientId),
+        google_oauth_client_id: clientId,
+        email_otp_enabled: result.data.email_otp_enabled !== false,
+      }
+      return cachedAuthConfig
+    }
+  } catch {
+    // Fallback cleanly when config request fails transiently
+  }
+  return {
+    google_sign_in_enabled: Boolean(envClientId),
+    google_oauth_client_id: String(envClientId || '').trim(),
+    email_otp_enabled: true,
+  }
+}
+
+export async function authenticateWithGoogle(credential) {
+  const result = await apiJsonRequest(`${AUTH_API_BASE}/google/`, {
+    method: 'POST',
+    body: JSON.stringify({ credential }),
+  })
+  if (result.ok) {
+    cachedCsrfToken = ''
+    setCachedCustomer(result.data?.customer || null)
+  }
+  return result
+}
+
+export async function linkGoogleAccount(credential) {
+  const result = await apiJsonRequest(`${AUTH_API_BASE}/me/google/link/`, {
+    method: 'POST',
+    body: JSON.stringify({ credential }),
+  })
+  if (result.ok && result.data?.customer) {
+    setCachedCustomer(result.data.customer)
+  }
+  return result
+}
+
 export async function requestOtp(email) {
   return apiJsonRequest(`${AUTH_API_BASE}/request-otp/`, {
     method: 'POST',
@@ -257,6 +311,19 @@ export async function fetchMyOrderDetail(orderNumber) {
   )
 }
 
+export async function cancelMyOrder(orderNumber, reason = '') {
+  const cleanedReason = String(reason || '').trim()
+  return apiJsonRequest(
+    `${ORDERS_API_BASE}/my/${encodeURIComponent(orderNumber)}/cancel/`,
+    {
+      method: 'POST',
+      body: JSON.stringify(
+        cleanedReason ? { reason: cleanedReason } : {}
+      ),
+    }
+  )
+}
+
 export function applyNavbarAuthState(root, customer) {
   if (!root) {
     return
@@ -281,7 +348,7 @@ export function applyNavbarAuthState(root, customer) {
     authLink.textContent = 'Login'
     authLink.href = buildLoginRedirectUrl(currentPath)
     authLink.classList.remove('is-authenticated')
-    authLink.setAttribute('aria-label', 'Login with email OTP')
+    authLink.setAttribute('aria-label', 'Sign in to your account')
   }
 
   syncNavbarNotifications(root, customer)

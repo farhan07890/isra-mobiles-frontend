@@ -2,10 +2,13 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
   applyNavbarAuthState,
+  authenticateWithGoogle,
   buildLoginRedirectUrl,
   extractApiError,
+  fetchAuthConfig,
   fetchCurrentCustomer,
   getCsrfToken,
+  linkGoogleAccount,
   readCookie,
   requestEmailChangeOtp,
   requestOtp,
@@ -16,6 +19,10 @@ import {
   verifyEmailChangeOtp,
   verifyOtp,
 } from './auth.js'
+import {
+  mountGoogleSignInButton,
+  resetGoogleSignInLoaderForTests,
+} from './googleSignIn.js'
 
 test('resolveSafeRedirect and buildLoginRedirectUrl prevent open redirects', () => {
   assert.equal(resolveSafeRedirect('/checkout/'), '/checkout/')
@@ -206,4 +213,124 @@ test('applyNavbarAuthState toggles Login vs My Account link cleanly', () => {
   assert.equal(link.textContent, 'My Account')
   assert.equal(link.href, '/account/')
   assert.equal(classes.has('is-authenticated'), true)
+})
+
+test('fetchAuthConfig, authenticateWithGoogle, and linkGoogleAccount send expected CSRF-protected requests', async () => {
+  resetAuthCache()
+  globalThis.document = { cookie: 'csrftoken=google-csrf-token' }
+  const calls = []
+
+  globalThis.fetch = async (url, init = {}) => {
+    calls.push({
+      url,
+      method: init.method || 'GET',
+      headers: init.headers || {},
+      body: init.body ? JSON.parse(init.body) : null,
+    })
+    if (url.endsWith('/config/')) {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          google_sign_in_enabled: true,
+          google_oauth_client_id: 'client-123.apps.googleusercontent.com',
+          email_otp_enabled: true,
+        }),
+      }
+    }
+    if (url.endsWith('/auth/google/')) {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          customer: {
+            email: 'guser@gmail.com',
+            is_email_verified: true,
+            has_google_linked: true,
+            mobile_number: '',
+          },
+          is_new_customer: true,
+        }),
+      }
+    }
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({
+        detail: 'Google account linked successfully.',
+        customer: {
+          email: 'guser@gmail.com',
+          is_email_verified: true,
+          has_google_linked: true,
+          mobile_number: '',
+        },
+      }),
+    }
+  }
+
+  const cfg = await fetchAuthConfig()
+  assert.equal(cfg.google_sign_in_enabled, true)
+  assert.equal(cfg.google_oauth_client_id, 'client-123.apps.googleusercontent.com')
+
+  const authRes = await authenticateWithGoogle('mock.google.jwt.credential')
+  assert.equal(authRes.ok, true)
+  assert.equal(authRes.data.customer.has_google_linked, true)
+
+  const linkRes = await linkGoogleAccount('mock.google.link.jwt')
+  assert.equal(linkRes.ok, true)
+  assert.equal(calls.length, 3)
+  assert.equal(calls[1].headers['X-CSRFToken'], 'google-csrf-token')
+  assert.deepEqual(calls[1].body, { credential: 'mock.google.jwt.credential' })
+  assert.match(calls[2].url, /\/api\/auth\/me\/google\/link\/$/)
+  assert.equal(calls[2].headers['X-CSRFToken'], 'google-csrf-token')
+})
+
+test('mountGoogleSignInButton initializes Google Identity Services and forwards credentials', async () => {
+  resetGoogleSignInLoaderForTests()
+  let capturedConfig = null
+  let renderedOptions = null
+  const receivedCredentials = []
+  const errors = []
+
+  globalThis.window = {
+    google: {
+      accounts: {
+        id: {
+          initialize: (cfg) => {
+            capturedConfig = cfg
+          },
+          renderButton: (_el, opts) => {
+            renderedOptions = opts
+          },
+        },
+      },
+    },
+  }
+  globalThis.document = {}
+
+  const fakeContainer = {
+    isConnected: true,
+    clientWidth: 360,
+    replaceChildren: () => {},
+  }
+
+  const ok = await mountGoogleSignInButton({
+    container: fakeContainer,
+    clientId: 'client-123.apps.googleusercontent.com',
+    text: 'continue_with',
+    onCredential: (cred) => receivedCredentials.push(cred),
+    onError: (msg) => errors.push(msg),
+  })
+
+  assert.equal(ok, true)
+  assert.equal(capturedConfig.client_id, 'client-123.apps.googleusercontent.com')
+  assert.equal(renderedOptions.text, 'continue_with')
+  assert.equal(renderedOptions.logo_alignment, 'center')
+  assert.equal(renderedOptions.width, 360)
+
+  capturedConfig.callback({ credential: '' })
+  assert.equal(errors.length, 1)
+
+  capturedConfig.callback({ credential: 'valid.google.id_token' })
+  assert.deepEqual(receivedCredentials, ['valid.google.id_token'])
 })

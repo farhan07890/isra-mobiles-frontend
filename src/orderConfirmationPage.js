@@ -15,6 +15,7 @@ import {
   submitManualUpiUtr,
 } from './paymentHelpers.js'
 import { formatPrice, formatVariantLabel } from './productVariants.js'
+import { getCustomerOrderLifecycleBanner } from './orderTracking.js'
 
 function buildConfirmedItemRow(item) {
   const row = document.createElement('div')
@@ -147,7 +148,36 @@ export function renderOrderConfirmation(
   paymentStatusPill.textContent = `Payment Status: ${order.payment_status_display || order.payment_status}`
 
   statusRow.append(orderStatusPill, paymentStatusPill)
+  if (order.payment_reconciliation_required) {
+    const recPill = document.createElement('span')
+    recPill.className = 'confirmation-status-pill is-tone-danger'
+    recPill.textContent = 'Payment Under Review'
+    statusRow.append(recPill)
+  } else if (order.payment_outcome_unknown) {
+    const unkPill = document.createElement('span')
+    unkPill.className = 'confirmation-status-pill is-tone-active'
+    unkPill.textContent = 'Payment Confirmation Pending'
+    statusRow.append(unkPill)
+  }
+
   header.append(badge, heading, orderNumberLine, statusRow)
+
+  if (
+    order.payment_reconciliation_required ||
+    order.payment_outcome_unknown ||
+    (order.order_status === 'cancelled' && order.is_expired)
+  ) {
+    const lifecycleMeta = getCustomerOrderLifecycleBanner(order)
+    const lifecycleBanner = document.createElement('div')
+    lifecycleBanner.className = `tracking-status-banner is-tone-${lifecycleMeta.tone}`
+    lifecycleBanner.setAttribute('role', 'status')
+    const lbTitle = document.createElement('strong')
+    lbTitle.textContent = lifecycleMeta.label
+    const lbText = document.createElement('p')
+    lbText.textContent = lifecycleMeta.message
+    lifecycleBanner.append(lbTitle, lbText)
+    header.append(lifecycleBanner)
+  }
 
   const detailsGrid = document.createElement('div')
   detailsGrid.className = 'confirmation-details-grid'
@@ -229,6 +259,11 @@ export function renderOrderConfirmation(
     pinLine.textContent = order.pin_code ? `PIN Code: ${order.pin_code}` : ''
     fulfilmentBox.append(line1, line2)
     if (pinLine.textContent) fulfilmentBox.append(pinLine)
+    if (order.delivery_zone_name) {
+      const zoneLine = document.createElement('p')
+      zoneLine.textContent = `Delivery Zone: ${order.delivery_zone_name}`
+      fulfilmentBox.append(zoneLine)
+    }
     if (order.delivery_instructions) {
       const notes = document.createElement('p')
       notes.textContent = `Instructions: ${order.delivery_instructions}`
@@ -266,7 +301,9 @@ export function renderOrderConfirmation(
   if (order.fulfilment_method === 'store_pickup') {
     delVal.textContent = '₹0 (Store Pickup)'
   } else if (order.delivery_charge !== null && order.delivery_charge !== undefined) {
-    delVal.textContent = formatPrice(order.delivery_charge)
+    const numCharge = Number.parseFloat(order.delivery_charge)
+    delVal.textContent =
+      numCharge === 0 ? '₹0 (Free Delivery)' : formatPrice(order.delivery_charge)
   } else {
     delVal.textContent = 'Not yet configured'
   }
@@ -294,11 +331,15 @@ export function renderOrderConfirmation(
 
   let paymentFeedbackBox = null
   if (canPayOnline) {
+    const isUnknownOutcome = Boolean(order.payment_outcome_unknown)
     paymentFeedbackBox = document.createElement('div')
-    paymentFeedbackBox.className = 'payment-status-banner is-state-info'
+    paymentFeedbackBox.className = isUnknownOutcome
+      ? 'payment-status-banner is-state-unknown'
+      : 'payment-status-banner is-state-info'
     paymentFeedbackBox.setAttribute('role', 'status')
-    paymentFeedbackBox.textContent =
-      payStatus === 'failed'
+    paymentFeedbackBox.textContent = isUnknownOutcome
+      ? getCustomerOrderLifecycleBanner(order).message
+      : payStatus === 'failed'
         ? `Previous payment attempt failed. Payable amount: ${formatPrice(order.total)}.`
         : `Online payment pending. Payable amount: ${formatPrice(order.total)}.`
 
@@ -306,12 +347,78 @@ export function renderOrderConfirmation(
     payNowButton.type = 'button'
     payNowButton.id = 'confirmationPayOnlineButton'
     payNowButton.className = 'button button-dark'
-    payNowButton.textContent =
-      payStatus === 'failed'
+    payNowButton.disabled = isUnknownOutcome
+    payNowButton.textContent = isUnknownOutcome
+      ? 'Check Payment Status First'
+      : payStatus === 'failed'
         ? `Retry Online Payment (${formatPrice(order.total)})`
         : `Pay Online Now (${formatPrice(order.total)})`
 
+    const checkStatusBtn = document.createElement('button')
+    checkStatusBtn.type = 'button'
+    checkStatusBtn.id = 'confirmationCheckPaymentStatusButton'
+    checkStatusBtn.className = 'button button-light'
+    checkStatusBtn.textContent = 'Check Payment Status'
+    checkStatusBtn.hidden = !isUnknownOutcome
+
     let inFlight = false
+    checkStatusBtn.addEventListener('click', async () => {
+      if (inFlight) return
+      inFlight = true
+      checkStatusBtn.disabled = true
+      checkStatusBtn.textContent = 'Checking status...'
+
+      const statusRes = await fetchOrderPaymentStatus(order.order_number, {
+        guestToken: order.guest_access_token || '',
+      })
+      inFlight = false
+      checkStatusBtn.disabled = false
+      checkStatusBtn.textContent = 'Check Payment Status'
+
+      if (!statusRes.ok || !statusRes.data) {
+        paymentFeedbackBox.className = 'payment-status-banner is-state-unknown'
+        paymentFeedbackBox.textContent =
+          'Unable to verify latest payment status right now. Do not pay twice — check again shortly.'
+        return
+      }
+
+      const sd = statusRes.data
+      if (sd.payment_status === 'paid') {
+        const merged = {
+          ...order,
+          payment_status: 'paid',
+          payment_status_display: sd.payment_status_display || 'Paid',
+          order_status: sd.order_status || order.order_status,
+          order_status_display: sd.order_status_display || order.order_status_display,
+          payment_outcome_unknown: false,
+        }
+        saveConfirmedOrder(merged)
+        renderOrderConfirmation(container, merged, {
+          onlinePaymentEnabled,
+          merchantUpiQr,
+          latestManualUpi,
+          runCheckoutFlow,
+          submitManualUpiFn,
+        })
+        return
+      }
+
+      if (sd.payment_outcome_unknown || sd.latest_attempt?.is_outcome_unknown) {
+        paymentFeedbackBox.className = 'payment-status-banner is-state-unknown'
+        paymentFeedbackBox.textContent =
+          'Payment confirmation is still awaiting gateway verification. Do not pay twice — check again shortly.'
+        payNowButton.disabled = true
+        payNowButton.textContent = 'Check Payment Status First'
+        return
+      }
+
+      paymentFeedbackBox.className = 'payment-status-banner is-state-info'
+      paymentFeedbackBox.textContent =
+        'No completed payment was found. You may safely click Pay Online Now below.'
+      payNowButton.disabled = false
+      payNowButton.textContent = `Pay Online Now (${formatPrice(order.total)})`
+    })
+
     payNowButton.addEventListener('click', async () => {
       if (inFlight) return
       inFlight = true
@@ -330,11 +437,22 @@ export function renderOrderConfirmation(
             payNowButton.disabled = true
             payNowButton.textContent =
               update.state === 'verifying' ? 'Verifying Payment...' : 'Payment In Progress...'
+            checkStatusBtn.hidden = true
           } else if (update.state === 'expired') {
             payNowButton.disabled = true
             payNowButton.textContent = 'Payment Window Expired'
+            checkStatusBtn.hidden = false
+          } else if (
+            update.state === 'unknown' ||
+            update.state === 'verify_failed' ||
+            update.state === 'authorized'
+          ) {
+            payNowButton.disabled = true
+            payNowButton.textContent = 'Check Payment Status First'
+            checkStatusBtn.hidden = false
           } else if (update.state !== 'captured') {
             payNowButton.disabled = false
+            checkStatusBtn.hidden = false
             payNowButton.textContent = `Retry Online Payment (${formatPrice(order.total)})`
           }
         },
@@ -356,7 +474,7 @@ export function renderOrderConfirmation(
       }
     })
 
-    actions.append(payNowButton)
+    actions.append(payNowButton, checkStatusBtn)
   }
 
   const continueBtn = document.createElement('a')

@@ -41,6 +41,23 @@ function rewriteAppRoutes(req, res, next) {
     (pathname?.startsWith('/my-repair-appointments/') && pathname.endsWith('/'))
   ) {
     req.url = '/my-repair-appointments.html'
+  } else if (pathname === '/about' || pathname === '/about/') {
+    req.url = '/about/index.html'
+  } else if (pathname === '/contact' || pathname === '/contact/') {
+    req.url = '/contact/index.html'
+  } else if (pathname === '/pricing' || pathname === '/pricing/') {
+    req.url = '/pricing/index.html'
+  } else if (pathname === '/terms' || pathname === '/terms/') {
+    req.url = '/terms/index.html'
+  } else if (pathname === '/privacy' || pathname === '/privacy/') {
+    req.url = '/privacy/index.html'
+  } else if (pathname === '/refund-policy' || pathname === '/refund-policy/') {
+    req.url = '/refund-policy/index.html'
+  } else if (
+    pathname === '/shipping-policy' ||
+    pathname === '/shipping-policy/'
+  ) {
+    req.url = '/shipping-policy/index.html'
   }
 
   next()
@@ -88,6 +105,17 @@ export default defineConfig({
           new URL('./my-repair-appointments.html', import.meta.url)
         ),
         repairs: fileURLToPath(new URL('./repairs.html', import.meta.url)),
+        about: fileURLToPath(new URL('./about/index.html', import.meta.url)),
+        contact: fileURLToPath(new URL('./contact/index.html', import.meta.url)),
+        pricing: fileURLToPath(new URL('./pricing/index.html', import.meta.url)),
+        terms: fileURLToPath(new URL('./terms/index.html', import.meta.url)),
+        privacy: fileURLToPath(new URL('./privacy/index.html', import.meta.url)),
+        refundPolicy: fileURLToPath(
+          new URL('./refund-policy/index.html', import.meta.url)
+        ),
+        shippingPolicy: fileURLToPath(
+          new URL('./shipping-policy/index.html', import.meta.url)
+        ),
       },
     },
   },

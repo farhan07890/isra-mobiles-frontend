@@ -134,13 +134,23 @@ export async function initiateOnlinePayment(
     })
 
     if (!response.ok) {
+      const isExpired = response.status === 410 || data?.code === 'order_payment_expired'
+      const isUnknown =
+        response.status === 504 ||
+        data?.outcome_unknown === true ||
+        data?.code === 'gateway_timeout' ||
+        data?.code === 'payment_outcome_unknown'
       return {
         ok: false,
         status: response.status,
-        expired: response.status === 410 || data?.code === 'order_payment_expired',
+        expired: isExpired,
+        unknown: isUnknown,
+        code: data?.code || '',
         error: parseErrorDetail(
           data,
-          'Unable to start online payment right now. Please try again.'
+          isUnknown
+            ? 'Payment gateway confirmation timed out. Do not pay twice — check your payment status before retrying.'
+            : 'Unable to start online payment right now. Please try again.'
         ),
       }
     }
@@ -155,7 +165,10 @@ export async function initiateOnlinePayment(
       ok: false,
       status: 0,
       expired: false,
-      error: 'Network error while connecting to the payment server. Please check your connection and retry.',
+      unknown: true,
+      code: 'network_timeout',
+      error:
+        'Gateway communication timed out or network was interrupted. Do not pay twice — click Check Payment Status before retrying.',
     }
   }
 }
@@ -185,15 +198,26 @@ export async function verifyOnlinePayment(
     })
 
     if (!response.ok) {
+      const isExpired = response.status === 410 || data?.code === 'order_payment_expired'
+      const isUnknown =
+        response.status === 504 ||
+        data?.outcome_unknown === true ||
+        data?.code === 'gateway_timeout' ||
+        data?.code === 'payment_outcome_unknown'
       return {
         ok: false,
         status: response.status,
-        expired: response.status === 410 || data?.code === 'order_payment_expired',
+        expired: isExpired,
+        unknown: isUnknown,
+        code: data?.code || '',
         verified: false,
         captured: false,
+        order: data?.order || null,
         error: parseErrorDetail(
           data,
-          'Payment verification failed on server. Do not retry until you check your order status.'
+          isUnknown
+            ? 'Payment gateway confirmation timed out. Do not pay twice — click Check Payment Status to verify whether payment succeeded.'
+            : 'Payment verification could not be completed. Click Check Payment Status before paying again.'
         ),
       }
     }
@@ -212,9 +236,13 @@ export async function verifyOnlinePayment(
       ok: false,
       status: 0,
       expired: false,
+      unknown: true,
+      code: 'network_timeout',
       verified: false,
       captured: false,
-      error: 'Network error while verifying payment with the server. Click Retry / Check Status before paying again.',
+      order: null,
+      error:
+        'Network interrupted while confirming payment with the server. Do not pay twice — click Check Payment Status before paying again.',
     }
   }
 }
@@ -309,16 +337,28 @@ export async function runRazorpayCheckoutFlow({
   })
 
   if (!initResult.ok) {
-    const nextState = initResult.expired ? 'expired' : 'error'
+    const nextState = initResult.expired
+      ? 'expired'
+      : initResult.unknown
+        ? 'unknown'
+        : 'error'
     notify({
       state: nextState,
       expired: initResult.expired,
+      unknown: Boolean(initResult.unknown),
+      code: initResult.code || '',
       message: initResult.error,
     })
     return {
       ok: false,
-      outcome: initResult.expired ? 'expired' : 'init_error',
+      outcome:
+        nextState === 'unknown'
+          ? 'unknown'
+          : initResult.expired
+            ? 'expired'
+            : 'init_error',
       expired: initResult.expired,
+      unknown: Boolean(initResult.unknown),
       error: initResult.error,
     }
   }
@@ -406,16 +446,26 @@ export async function runRazorpayCheckoutFlow({
         })
 
         if (!verifyRes.ok) {
+          const nextState = verifyRes.expired
+            ? 'expired'
+            : verifyRes.unknown
+              ? 'unknown'
+              : 'verify_failed'
           notify({
-            state: verifyRes.expired ? 'expired' : 'verify_failed',
+            state: nextState,
             expired: verifyRes.expired,
+            unknown: Boolean(verifyRes.unknown),
+            code: verifyRes.code || '',
+            order: verifyRes.order || null,
             message: verifyRes.error,
             paymentData,
           })
           finish({
             ok: false,
-            outcome: verifyRes.expired ? 'expired' : 'verify_failed',
+            outcome: nextState,
             expired: verifyRes.expired,
+            unknown: Boolean(verifyRes.unknown),
+            order: verifyRes.order || null,
             error: verifyRes.error,
           })
           return

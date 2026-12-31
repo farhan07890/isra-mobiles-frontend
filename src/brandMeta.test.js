@@ -31,6 +31,13 @@ test('resolveProductionSiteOrigin resolves Netlify/Vercel/VITE origins and rejec
 test('getCanonicalRouteForHtml maps public routes and skips private/dynamic pages', () => {
   assert.equal(getCanonicalRouteForHtml('C:\\repo\\frontend\\index.html'), '/')
   assert.equal(getCanonicalRouteForHtml('/workspace/frontend/repairs.html'), '/repairs/')
+  assert.equal(getCanonicalRouteForHtml('/workspace/frontend/about/index.html'), '/about/')
+  assert.equal(getCanonicalRouteForHtml('C:\\repo\\frontend\\contact\\index.html'), '/contact/')
+  assert.equal(getCanonicalRouteForHtml('/workspace/frontend/pricing/index.html'), '/pricing/')
+  assert.equal(getCanonicalRouteForHtml('/workspace/frontend/terms/index.html'), '/terms/')
+  assert.equal(getCanonicalRouteForHtml('/workspace/frontend/privacy/index.html'), '/privacy/')
+  assert.equal(getCanonicalRouteForHtml('/workspace/frontend/refund-policy/index.html'), '/refund-policy/')
+  assert.equal(getCanonicalRouteForHtml('/workspace/frontend/shipping-policy/index.html'), '/shipping-policy/')
   assert.equal(getCanonicalRouteForHtml('/workspace/frontend/product.html'), '')
   assert.equal(getCanonicalRouteForHtml('/workspace/frontend/checkout.html'), '')
   assert.equal(getCanonicalRouteForHtml('/workspace/frontend/login.html'), '')
@@ -74,4 +81,17 @@ test('renderSubpageHeader and renderSiteFooter embed official logo assets linkin
   assert.ok(footerHtml.includes('src="/brand-logo-footer.png"'))
   assert.ok(footerHtml.includes('width="411"'))
   assert.ok(footerHtml.includes('height="150"'))
+  assert.ok(footerHtml.includes('Information &amp; Policies'))
+  ;[
+    '/about/',
+    '/contact/',
+    '/pricing/',
+    '/terms/',
+    '/privacy/',
+    '/refund-policy/',
+    '/shipping-policy/',
+  ].forEach((href) => {
+    assert.ok(footerHtml.includes(`href="${href}"`), `Footer missing link to ${href}`)
+  })
+  assert.ok(!footerHtml.includes('Guest &amp; Member Checkout'))
 })

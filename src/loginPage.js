@@ -1,6 +1,8 @@
 import './style.css'
 import {
+  authenticateWithGoogle,
   extractApiError,
+  fetchAuthConfig,
   fetchCurrentCustomer,
   initAuthNavbar,
   logoutCustomer,
@@ -11,6 +13,7 @@ import {
 } from './auth.js'
 import { initCartSync } from './cart.js'
 import { normalizeIndianMobile } from './checkoutHelpers.js'
+import { mountGoogleSignInButton } from './googleSignIn.js'
 import { renderSiteFooter, renderSubpageHeader, setupNavbarMenu } from './navbar.js'
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
@@ -94,7 +97,7 @@ export function renderLoginPage(container, initialCustomer = null, nextPath = '/
         <span class="eyebrow">CUSTOMER ACCOUNT</span>
         <h1>You're signed in.</h1>
         <p class="auth-subtitle">
-          Authenticated via email OTP as <strong id="authIdentityDisplay"></strong>.
+          Signed in as <strong id="authIdentityDisplay"></strong>.
         </p>
 
         <div id="authMessageBanner" class="auth-message" role="status" aria-live="polite" hidden></div>
@@ -212,14 +215,28 @@ export function renderLoginPage(container, initialCustomer = null, nextPath = '/
     }
 
     if (state.step === 'email') {
+      const isCheckoutRedirect =
+        nextPath === '/checkout' || nextPath.startsWith('/checkout/')
+      const subtitleCopy = isCheckoutRedirect
+        ? 'Sign in with Google or receive a 6-digit email OTP to continue to checkout. Your shopping bag stays saved.'
+        : 'Continue with your Google account or receive a 6-digit verification code by email.'
       card.innerHTML = `
-        <span class="eyebrow">PASSWORDLESS SIGN IN</span>
-        <h1>Sign in with Gmail or email.</h1>
-        <p class="auth-subtitle">
-          Enter your email address to receive a 6-digit verification code. New customers get an account automatically — no password required.
-        </p>
+        <span class="eyebrow">CUSTOMER SIGN IN</span>
+        <h1>Sign in to ISRA MOBILES.</h1>
+        <p class="auth-subtitle"></p>
 
         <div id="authMessageBanner" class="auth-message" role="alert" aria-live="polite" hidden></div>
+
+        <section id="googleSignInSection" class="auth-google-section">
+          <div id="googleSignInShell" class="auth-google-shell is-loading">
+            <div id="googleSignInMount" class="auth-google-button-wrap"></div>
+            <p id="googleSignInStatus" class="auth-google-hint">Loading Google Sign-In…</p>
+          </div>
+        </section>
+
+        <div id="authMethodDivider" class="auth-divider">
+          <span>OR CONTINUE WITH EMAIL OTP</span>
+        </div>
 
         <form id="requestOtpForm" class="auth-form" novalidate>
           <div class="form-field">
@@ -248,11 +265,131 @@ export function renderLoginPage(container, initialCustomer = null, nextPath = '/
 
       container.append(card)
 
+      const subtitleEl = card.querySelector('.auth-subtitle')
+      if (subtitleEl) {
+        subtitleEl.textContent = subtitleCopy
+      }
+
       const emailInput = card.querySelector('#authEmailInput')
       emailInput.value = state.email
 
+      const googleSection = card.querySelector('#googleSignInSection')
+      const googleShell = card.querySelector('#googleSignInShell')
+      const googleMount = card.querySelector('#googleSignInMount')
+      const googleStatusEl = card.querySelector('#googleSignInStatus')
+      const dividerEl = card.querySelector('#authMethodDivider')
       const form = card.querySelector('#requestOtpForm')
       const submitBtn = card.querySelector('#requestOtpButton')
+
+      function renderGoogleSetupNotice(reasonText) {
+        googleShell.classList.remove('is-ready', 'is-loading', 'is-verifying')
+        googleShell.classList.add('is-unconfigured')
+        googleMount.replaceChildren()
+        googleStatusEl.hidden = true
+        googleStatusEl.textContent = ''
+
+        const notice = document.createElement('div')
+        notice.className = 'auth-google-unavailable'
+        notice.setAttribute('role', 'status')
+        notice.innerHTML = `
+          <div class="auth-google-unavailable-head">
+            <span class="auth-google-unavailable-dot" aria-hidden="true"></span>
+            <strong class="auth-google-unavailable-title">Continue with Google (Setup Pending)</strong>
+          </div>
+          <p class="auth-google-unavailable-copy"></p>
+        `
+        notice.querySelector('.auth-google-unavailable-copy').textContent = reasonText
+        googleMount.append(notice)
+      }
+
+      async function handleGoogleCredential(credential) {
+        if (state.isSubmitting) return
+        state.isSubmitting = true
+        emailInput.disabled = true
+        submitBtn.disabled = true
+        googleShell.classList.add('is-verifying')
+        googleStatusEl.hidden = false
+        googleStatusEl.textContent = 'Verifying Google sign-in…'
+        showMessage('Signing in with Google…', false)
+
+        try {
+          const result = await authenticateWithGoogle(credential)
+          if (!result.ok) {
+            const code = result.data?.code
+            if (code === 'google_link_required') {
+              showMessage(
+                extractApiError(
+                  result.data,
+                  'An existing account uses this email. Sign in with Email OTP below first, then link Google from My Account.'
+                ),
+                true
+              )
+              emailInput.focus()
+            } else {
+              showMessage(
+                extractApiError(
+                  result.data,
+                  'Google sign-in could not be completed. You can sign in using Email OTP below.'
+                ),
+                true
+              )
+            }
+            return
+          }
+
+          showMessage('Signed in with Google. Redirecting…', false)
+          stopCountdown()
+          window.location.href = resolveSafeRedirect(nextPath)
+        } catch {
+          showMessage(
+            'Unable to reach the server for Google sign-in. You can use Email OTP below.',
+            true
+          )
+        } finally {
+          state.isSubmitting = false
+          emailInput.disabled = false
+          submitBtn.disabled = false
+          googleShell.classList.remove('is-verifying')
+          googleStatusEl.hidden = true
+          googleStatusEl.textContent = ''
+        }
+      }
+
+      fetchAuthConfig().then(async (authConfig) => {
+        if (state.step !== 'email' || !googleSection.isConnected) {
+          return
+        }
+        if (
+          !authConfig?.google_sign_in_enabled ||
+          !authConfig?.google_oauth_client_id
+        ) {
+          renderGoogleSetupNotice(
+            'Google Sign-In activates here once your Google OAuth Client ID is configured. Use Email OTP below in the meantime.'
+          )
+          return
+        }
+        googleShell.classList.remove('is-unconfigured', 'is-loading')
+        googleStatusEl.hidden = false
+        googleStatusEl.textContent = 'Loading Google Sign-In…'
+
+        const mounted = await mountGoogleSignInButton({
+          container: googleMount,
+          clientId: authConfig.google_oauth_client_id,
+          text: 'continue_with',
+          onCredential: handleGoogleCredential,
+          onError: (errMsg) => {
+            renderGoogleSetupNotice(
+              errMsg ||
+                'Google Sign-In could not be loaded right now. Use Email OTP below to continue.'
+            )
+          },
+        })
+        if (mounted) {
+          googleShell.classList.add('is-ready')
+          googleStatusEl.hidden = true
+          googleStatusEl.textContent = ''
+        }
+      })
 
       form.addEventListener('submit', async (event) => {
         event.preventDefault()
@@ -267,6 +404,7 @@ export function renderLoginPage(container, initialCustomer = null, nextPath = '/
 
         state.isSubmitting = true
         submitBtn.disabled = true
+        submitBtn.classList.add('is-submitting')
         submitBtn.textContent = 'Sending OTP...'
 
         try {
@@ -290,6 +428,7 @@ export function renderLoginPage(container, initialCustomer = null, nextPath = '/
           state.isSubmitting = false
           if (state.step === 'email') {
             submitBtn.disabled = false
+            submitBtn.classList.remove('is-submitting')
             submitBtn.textContent = 'Send OTP Code'
           }
         }
@@ -366,6 +505,7 @@ export function renderLoginPage(container, initialCustomer = null, nextPath = '/
 
       state.isSubmitting = true
       verifyBtn.disabled = true
+      verifyBtn.classList.add('is-submitting')
       verifyBtn.textContent = 'Verifying...'
 
       try {
@@ -376,6 +516,7 @@ export function renderLoginPage(container, initialCustomer = null, nextPath = '/
             true
           )
           verifyBtn.disabled = false
+          verifyBtn.classList.remove('is-submitting')
           verifyBtn.textContent = 'Verify & Continue'
           return
         }
@@ -385,6 +526,7 @@ export function renderLoginPage(container, initialCustomer = null, nextPath = '/
       } catch {
         showMessage('Unable to connect to the server. Please try again.', true)
         verifyBtn.disabled = false
+        verifyBtn.classList.remove('is-submitting')
         verifyBtn.textContent = 'Verify & Continue'
       } finally {
         state.isSubmitting = false

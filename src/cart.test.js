@@ -249,3 +249,81 @@ test('stock limits prevent adding out-of-stock or over-stock items and reconcile
   assert.equal(liveZero.blockedCheckout, true)
   assert.match(liveZero.issues[0], /out of stock/i)
 })
+
+test('reconcileCartWithProducts refreshes prices live, detects changes cleanly, and preserves bag on unavailable variants', () => {
+  localStorage.clear()
+  addToCart(
+    {
+      id: 10,
+      name: 'OnePlus 13',
+      slug: 'oneplus-13',
+      images: [{ image: 'https://cdn.example/op13.png', is_primary: true }],
+    },
+    {
+      id: 101,
+      sku: 'OP13-256',
+      attributes: { storage: '256GB' },
+      price: '45000.00',
+      is_active: true,
+      stock_status: 'in_stock',
+      in_stock: true,
+      available_stock: 5,
+    },
+    2
+  )
+  addToCart(
+    {
+      id: 20,
+      name: 'Archived Charger',
+      slug: 'archived-charger',
+      images: [],
+    },
+    {
+      id: 201,
+      sku: 'CHG-30W',
+      attributes: {},
+      price: '1200.00',
+      is_active: true,
+      stock_status: 'in_stock',
+      in_stock: true,
+      available_stock: 3,
+    },
+    1
+  )
+
+  const reconciled = reconcileCartWithProducts([
+    {
+      id: 10,
+      name: 'OnePlus 13 Updated',
+      slug: 'oneplus-13',
+      images: [{ image: 'https://cdn.example/op13-v2.png', is_primary: true }],
+      is_active: true,
+      variants: [
+        {
+          id: 101,
+          sku: 'OP13-256',
+          attributes: { storage: '256GB' },
+          price: '47500.00',
+          is_active: true,
+          stock_status: 'in_stock',
+          in_stock: true,
+          available_stock: 4,
+        },
+      ],
+    },
+  ])
+
+  assert.equal(reconciled.items.length, 2)
+  assert.equal(reconciled.items[0].unitPrice, 47500)
+  assert.equal(reconciled.items[0].productName, 'OnePlus 13 Updated')
+  assert.equal(reconciled.hasPriceChanges, true)
+  assert.equal(reconciled.priceChanges.length, 1)
+  assert.equal(reconciled.priceChanges[0].previousPrice, 45000)
+  assert.equal(reconciled.priceChanges[0].currentPrice, 47500)
+  assert.equal(reconciled.metaByKey['10:101'].priceChanged, true)
+
+  // Archived / unavailable item stays visible with warning instead of silently vanishing valid items
+  assert.equal(reconciled.blockedCheckout, true)
+  assert.equal(reconciled.metaByKey['20:201'].status, 'unavailable')
+  assert.equal(reconciled.items[0].quantity, 2)
+})

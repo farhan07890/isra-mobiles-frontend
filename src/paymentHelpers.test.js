@@ -282,7 +282,7 @@ test('runRazorpayCheckoutFlow handles checkout dismissal, payment failure, retry
   assert.equal(retryRes.captured, true)
   assert.equal(openAttempts, 2)
 
-  // 4. Network error during create
+  // 4. Network error during create returns safe unknown outcome rather than false failed/init error
   const networkErrRes = await runRazorpayCheckoutFlow({
     orderNumber: 'IM-2',
     csrfFn: async () => 'csrf',
@@ -292,8 +292,79 @@ test('runRazorpayCheckoutFlow handles checkout dismissal, payment failure, retry
     },
   })
   assert.equal(networkErrRes.ok, false)
-  assert.equal(networkErrRes.outcome, 'init_error')
-  assert.match(networkErrRes.error, /Network error/i)
+  assert.equal(networkErrRes.outcome, 'unknown')
+  assert.equal(networkErrRes.unknown, true)
+  assert.match(networkErrRes.error, /timed out|Check Payment Status/i)
+})
+
+test('HTTP 504 gateway timeouts during create and verify emit neutral unknown state without showing payment failed', async () => {
+  const createEvents = []
+  const createTimeoutRes = await runRazorpayCheckoutFlow({
+    orderNumber: 'IM-504',
+    csrfFn: async () => 'csrf',
+    apiBase: '/api/payments',
+    onStatusChange: (u) => createEvents.push(u),
+    fetchImpl: async () => ({
+      ok: false,
+      status: 504,
+      async json() {
+        return {
+          code: 'gateway_timeout',
+          outcome_unknown: true,
+          detail: 'Payment gateway timed out while creating order. Check status before retrying.',
+        }
+      },
+    }),
+  })
+  assert.equal(createTimeoutRes.ok, false)
+  assert.equal(createTimeoutRes.outcome, 'unknown')
+  assert.equal(createTimeoutRes.unknown, true)
+  assert.ok(createEvents.some((u) => u.state === 'unknown'))
+  assert.ok(!createEvents.some((u) => u.state === 'failed'))
+
+  const verifyEvents = []
+  const verifyTimeoutRes = await runRazorpayCheckoutFlow({
+    orderNumber: 'IM-504-V',
+    csrfFn: async () => 'csrf',
+    apiBase: '/api/payments',
+    onStatusChange: (u) => verifyEvents.push(u),
+    fetchImpl: createMockFetch({
+      'POST /api/payments/create/': async () => ({
+        status: 201,
+        body: {
+          gateway_order_id: 'order_RzpTimeoutV',
+          key_id: 'rzp_test_pub',
+          amount_paise: 10000,
+          currency: 'INR',
+          order_number: 'IM-504-V',
+          prefill: {},
+        },
+      }),
+      'POST /api/payments/verify/': async () => ({
+        status: 504,
+        body: {
+          code: 'gateway_timeout',
+          outcome_unknown: true,
+          detail: 'Payment gateway confirmation timed out. Do not pay twice — check status.',
+        },
+      }),
+    }),
+    createRazorpayInstance: (options) => ({
+      on() {},
+      open() {
+        options.handler({
+          razorpay_order_id: 'order_RzpTimeoutV',
+          razorpay_payment_id: 'pay_TimeoutV',
+          razorpay_signature: 'sig_ok',
+        })
+      },
+    }),
+  })
+  assert.equal(verifyTimeoutRes.ok, false)
+  assert.equal(verifyTimeoutRes.outcome, 'unknown')
+  assert.equal(verifyTimeoutRes.unknown, true)
+  assert.ok(verifyEvents.some((u) => u.state === 'unknown'))
+  assert.ok(!verifyEvents.some((u) => u.state === 'failed'))
 })
 
 test('normalizeUpiReferenceInput accepts 12-digit and alphanumeric UPI/PhonePe refs and rejects placeholders', () => {

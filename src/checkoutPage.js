@@ -1,18 +1,31 @@
 import './style.css'
-import { getCsrfToken, initAuthNavbar } from './auth.js'
+import {
+  buildLoginRedirectUrl,
+  extractApiError,
+  getCsrfToken,
+  initAuthNavbar,
+  resetAuthCache,
+} from './auth.js'
 import {
   clearCart,
   getCartItemCount,
   getCartItemSubtotal,
   getCartItems,
+  getCartSubtotal,
   initCartSync,
   reconcileCartWithProducts,
+  saveCartItems,
 } from './cart.js'
 import {
   buildOrderPayload,
   calculateCheckoutTotals,
+  clearCheckoutIdempotencyKey,
+  fetchDeliveryQuote,
+  getOrCreateCheckoutIdempotencyKey,
+  isCustomerAuthenticated,
   saveConfirmedOrder,
   validateCheckoutForm,
+  validateIndianPinCode,
 } from './checkoutHelpers.js'
 import {
   mountPickupCalendarWidget,
@@ -20,7 +33,11 @@ import {
 } from './pickupScheduler.js'
 import { renderIconSvg } from './icons.js'
 import { renderSiteFooter, renderSubpageHeader, setupNavbarMenu } from './navbar.js'
-import { runRazorpayCheckoutFlow } from './paymentHelpers.js'
+import { getCustomerOrderLifecycleBanner } from './orderTracking.js'
+import {
+  fetchOrderPaymentStatus,
+  runRazorpayCheckoutFlow,
+} from './paymentHelpers.js'
 import { formatPrice, formatVariantLabel } from './productVariants.js'
 
 const API_ORIGIN =
@@ -110,7 +127,10 @@ function buildSummaryItemRow(item) {
 export function renderOnlinePaymentPanel(
   root,
   order,
-  { runCheckoutFlow = runRazorpayCheckoutFlow } = {}
+  {
+    runCheckoutFlow = runRazorpayCheckoutFlow,
+    checkStatusFn = fetchOrderPaymentStatus,
+  } = {}
 ) {
   if (!root || !order) return
 
@@ -142,10 +162,14 @@ export function renderOnlinePaymentPanel(
 
   const statusBox = document.createElement('div')
   statusBox.id = 'onlinePaymentStatusBanner'
-  statusBox.className = 'payment-status-banner is-state-initiating'
+  statusBox.className = order.payment_outcome_unknown
+    ? 'payment-status-banner is-state-unknown'
+    : 'payment-status-banner is-state-initiating'
   statusBox.setAttribute('role', 'status')
   statusBox.setAttribute('aria-live', 'polite')
-  statusBox.textContent = 'Preparing Razorpay checkout...'
+  statusBox.textContent = order.payment_outcome_unknown
+    ? getCustomerOrderLifecycleBanner(order).message
+    : 'Preparing Razorpay checkout...'
 
   const actions = document.createElement('div')
   actions.className = 'payment-panel-actions'
@@ -154,7 +178,19 @@ export function renderOnlinePaymentPanel(
   payButton.type = 'button'
   payButton.id = 'retryOnlinePaymentButton'
   payButton.className = 'button button-dark'
-  payButton.textContent = `Pay ${formatPrice(order.total)} Now`
+  payButton.textContent = order.payment_outcome_unknown
+    ? 'Check Payment Status First'
+    : `Pay ${formatPrice(order.total)} Now`
+  if (order.payment_outcome_unknown) {
+    payButton.disabled = true
+  }
+
+  const checkStatusButton = document.createElement('button')
+  checkStatusButton.type = 'button'
+  checkStatusButton.id = 'checkOnlinePaymentStatusButton'
+  checkStatusButton.className = 'button button-light'
+  checkStatusButton.textContent = 'Check Payment Status'
+  checkStatusButton.hidden = !order.payment_outcome_unknown
 
   const confirmationLink = document.createElement('a')
   confirmationLink.href =
@@ -162,11 +198,12 @@ export function renderOnlinePaymentPanel(
   confirmationLink.className = 'button button-light'
   confirmationLink.textContent = 'View Order Status ↗'
 
-  actions.append(payButton, confirmationLink)
+  actions.append(payButton, checkStatusButton, confirmationLink)
   panel.append(eyebrow, heading, amountRow, reserveNote, statusBox, actions)
   root.append(panel)
 
   let paymentInFlight = false
+  let statusCheckInFlight = false
 
   function updateStatusUI(update) {
     const state = update?.state || 'info'
@@ -177,20 +214,101 @@ export function renderOnlinePaymentPanel(
       payButton.disabled = true
       payButton.textContent =
         state === 'verifying' ? 'Verifying Payment...' : 'Payment In Progress...'
+      checkStatusButton.hidden = true
     } else if (state === 'captured') {
       payButton.disabled = true
       payButton.textContent = 'Payment Verified'
+      checkStatusButton.hidden = true
     } else if (state === 'expired') {
       payButton.disabled = true
       payButton.textContent = 'Order Payment Expired'
+      checkStatusButton.hidden = false
+    } else if (state === 'unknown' || state === 'verify_failed' || state === 'authorized') {
+      payButton.disabled = true
+      payButton.textContent = 'Check Payment Status First'
+      checkStatusButton.hidden = false
     } else {
       payButton.disabled = false
+      checkStatusButton.hidden = false
       payButton.textContent = `Retry Payment (${formatPrice(order.total)})`
     }
   }
 
+  async function runStatusCheck() {
+    if (statusCheckInFlight || paymentInFlight) return
+    statusCheckInFlight = true
+    checkStatusButton.disabled = true
+    checkStatusButton.textContent = 'Checking status...'
+
+    const statusRes = await checkStatusFn(order.order_number, {
+      guestToken: order.guest_access_token || '',
+    })
+
+    statusCheckInFlight = false
+    checkStatusButton.disabled = false
+    checkStatusButton.textContent = 'Check Payment Status'
+
+    if (!statusRes.ok || !statusRes.data) {
+      updateStatusUI({
+        state: 'unknown',
+        message:
+          'Unable to verify latest payment status right now. Do not pay twice — try Check Payment Status again in a moment.',
+      })
+      return
+    }
+
+    const statusData = statusRes.data
+    if (statusData.payment_status === 'paid') {
+      const updatedOrder = {
+        ...order,
+        payment_status: 'paid',
+        payment_status_display: statusData.payment_status_display || 'Paid',
+        order_status: statusData.order_status || order.order_status,
+        order_status_display:
+          statusData.order_status_display || order.order_status_display,
+        payment_outcome_unknown: false,
+      }
+      saveConfirmedOrder(updatedOrder)
+      updateStatusUI({
+        state: 'captured',
+        message: 'Payment confirmed! Redirecting to order confirmation...',
+      })
+      if (typeof window !== 'undefined') {
+        window.location.href =
+          `/order-confirmation/?order=${encodeURIComponent(order.order_number)}`
+      }
+      return
+    }
+
+    if (statusData.order_status === 'cancelled' || statusData.is_expired) {
+      updateStatusUI({
+        state: 'expired',
+        message:
+          'This order is cancelled or its payment window expired. Do not retry payment.',
+      })
+      return
+    }
+
+    if (statusData.payment_outcome_unknown || statusData.latest_attempt?.is_outcome_unknown) {
+      updateStatusUI({
+        state: 'unknown',
+        message:
+          'Gateway confirmation is still pending for an earlier attempt. Do not pay twice — check again shortly or view My Orders.',
+      })
+      return
+    }
+
+    updateStatusUI({
+      state: 'info',
+      message:
+        'No completed payment was recorded yet. You can safely retry payment or choose PhonePe / UPI QR.',
+    })
+    payButton.disabled = false
+    payButton.textContent = `Pay ${formatPrice(order.total)} Now`
+  }
+
   async function startPayment() {
-    if (paymentInFlight) return
+    if (paymentInFlight || statusCheckInFlight) return
     paymentInFlight = true
     const result = await runCheckoutFlow({
       orderNumber: order.order_number,
@@ -216,10 +334,17 @@ export function renderOnlinePaymentPanel(
   }
 
   payButton.addEventListener('click', startPayment)
-  startPayment()
+  checkStatusButton.addEventListener('click', runStatusCheck)
+  if (!order.payment_outcome_unknown) {
+    startPayment()
+  }
 }
 
-export function renderCheckoutPage(root, initialConfig = null) {
+export function renderCheckoutPage(
+  root,
+  initialConfig = null,
+  initialCustomer = null
+) {
   const items = getCartItems()
   const configState = {
     store_pickup_location: initialConfig?.store_pickup_location || null,
@@ -228,6 +353,9 @@ export function renderCheckoutPage(root, initialConfig = null) {
     delivery_charge: initialConfig?.delivery_charge ?? null,
     delivery_charge_configured: Boolean(
       initialConfig?.delivery_charge_configured
+    ),
+    delivery_zones_configured: Boolean(
+      initialConfig?.delivery_zones_configured
     ),
     online_payment_enabled: Boolean(initialConfig?.online_payment_enabled),
     online_payment_mode: initialConfig?.online_payment_mode || 'test',
@@ -287,8 +415,8 @@ export function renderCheckoutPage(root, initialConfig = null) {
     <div class="checkout-card" id="checkoutContactSection" data-step-section="01">
       <span class="eyebrow">01 · CONTACT DETAILS</span>
       <h2>Customer Information</h2>
-      <p id="checkoutAuthBanner" class="checkout-auth-banner">
-        Checking out as guest. <a href="/login/?next=/checkout/" class="text-link">Login with email OTP (optional)</a>
+      <p id="checkoutAuthBanner" class="checkout-auth-banner is-authenticated">
+        Signed in to your ISRA MOBILES customer account. This order will be saved to My Orders.
       </p>
 
       <div class="checkout-form-grid">
@@ -364,6 +492,7 @@ export function renderCheckoutPage(root, initialConfig = null) {
         <div class="form-field">
           <label for="pin_code">PIN Code <span aria-hidden="true">*</span></label>
           <input id="pin_code" name="pin_code" type="text" inputmode="numeric" maxlength="6" autocomplete="postal-code" placeholder="6-digit PIN code" />
+          <p id="pinQuoteStatus" class="checkout-pin-quote-status" aria-live="polite" hidden></p>
           <p class="field-error" data-error-for="pin_code" hidden></p>
         </div>
 
@@ -426,31 +555,45 @@ export function renderCheckoutPage(root, initialConfig = null) {
       <span class="eyebrow">03 · PAYMENT & CONFIRMATION</span>
       <h2>Payment Method</h2>
 
-      <div class="fulfilment-options payment-method-options" role="radiogroup" aria-label="Payment method">
+      <div class="fulfilment-options payment-method-options" role="radiogroup" aria-label="Online payment method">
+        <label class="fulfilment-option" data-payment-card="razorpay">
+          <input type="radio" name="payment_method" value="razorpay" checked />
+          <span class="fulfilment-option-title">Pay Online (Razorpay)</span>
+          <span class="fulfilment-option-desc" id="razorpayOptionDesc">UPI, Cards &amp; Netbanking</span>
+        </label>
+
         <label class="fulfilment-option" data-payment-card="upi_qr">
           <input type="radio" name="payment_method" value="upi_qr" />
           <span class="fulfilment-option-title">PhonePe / UPI QR</span>
-          <span class="fulfilment-option-desc" id="upiQrOptionDesc">Scan QR &amp; submit UTR (Manual verification)</span>
-        </label>
-
-        <label class="fulfilment-option" data-payment-card="razorpay">
-          <input type="radio" name="payment_method" value="razorpay" />
-          <span class="fulfilment-option-title">Pay Online (Razorpay)</span>
-          <span class="fulfilment-option-desc" id="razorpayOptionDesc">UPI, Cards & Netbanking (Test Mode)</span>
-        </label>
-
-        <label class="fulfilment-option active" data-payment-card="pay_on_delivery">
-          <input type="radio" name="payment_method" value="pay_on_delivery" checked />
-          <span class="fulfilment-option-title">Pay on Delivery / Store Pickup</span>
-          <span class="fulfilment-option-desc">Creates your order with Payment Status: Pending</span>
+          <span class="fulfilment-option-desc" id="upiQrOptionDesc">Scan QR &amp; submit UTR (Admin verifies before dispatch)</span>
         </label>
       </div>
+
+      <div id="onlinePaymentUnavailableBanner" class="checkout-error-banner" role="alert" hidden></div>
+      <p class="field-error" data-error-for="payment_method" hidden></p>
 
       <p id="checkoutPayableSummary" class="checkout-payment-note">
         Payable amount: <strong id="checkoutPayableAmount">₹0</strong>.
       </p>
 
+      <div id="checkoutPriceConfirmBox" class="checkout-price-confirm-box" role="region" aria-label="Updated price confirmation" hidden>
+        <strong class="checkout-price-confirm-title">Catalogue prices or delivery charges updated</strong>
+        <div id="checkoutPriceChangeList" class="checkout-price-confirm-list"></div>
+        <label class="checkout-price-confirm-check" for="confirmPriceChangeCheckbox">
+          <input type="checkbox" id="confirmPriceChangeCheckbox" name="confirm_price_change" />
+          <span>I have reviewed the updated price(s) and final total, and confirm placing this order.</span>
+        </label>
+      </div>
+
       <div id="checkoutErrorBanner" class="checkout-error-banner" role="alert" hidden></div>
+
+      <p class="checkout-policy-notice" role="note" aria-label="Store policies">
+        By placing this order, you agree to our
+        <a href="/terms/" target="_blank" rel="noopener noreferrer">Terms &amp; Conditions</a>,
+        <a href="/privacy/" target="_blank" rel="noopener noreferrer">Privacy Policy</a>,
+        <a href="/refund-policy/" target="_blank" rel="noopener noreferrer">Refund &amp; Cancellation Policy</a>, and
+        <a href="/shipping-policy/" target="_blank" rel="noopener noreferrer">Shipping &amp; Delivery Policy</a>.
+      </p>
 
       <button type="submit" id="placeOrderButton" class="button button-dark checkout-submit-button">
         Place Order
@@ -475,6 +618,12 @@ export function renderCheckoutPage(root, initialConfig = null) {
   stockAlertBox.className = 'checkout-stock-alert'
   stockAlertBox.setAttribute('role', 'alert')
   stockAlertBox.hidden = true
+
+  const priceAlertBox = document.createElement('div')
+  priceAlertBox.id = 'checkoutPriceAlert'
+  priceAlertBox.className = 'checkout-price-alert'
+  priceAlertBox.setAttribute('role', 'status')
+  priceAlertBox.hidden = true
 
   const summaryItemsList = document.createElement('div')
   summaryItemsList.className = 'checkout-summary-items'
@@ -523,6 +672,7 @@ export function renderCheckoutPage(root, initialConfig = null) {
     summaryEyebrow,
     summaryHeading,
     stockAlertBox,
+    priceAlertBox,
     summaryItemsList,
     totalsBox
   )
@@ -539,15 +689,89 @@ export function renderCheckoutPage(root, initialConfig = null) {
   const pickupCalendarMount = form.querySelector('#pickupCalendarMount')
   const pickupClockMount = form.querySelector('#pickupClockMount')
   const errorBanner = form.querySelector('#checkoutErrorBanner')
+  const priceConfirmBox = form.querySelector('#checkoutPriceConfirmBox')
+  const priceChangeListEl = form.querySelector('#checkoutPriceChangeList')
+  const confirmPriceCheckbox = form.querySelector('#confirmPriceChangeCheckbox')
   const submitButton = form.querySelector('#placeOrderButton')
+  const pinInput = form.querySelector('#pin_code')
+  const pinQuoteStatus = form.querySelector('#pinQuoteStatus')
+  const paymentUnavailableBanner = form.querySelector('#onlinePaymentUnavailableBanner')
   const razorpayRadio = form.querySelector('input[name="payment_method"][value="razorpay"]')
   const upiQrRadio = form.querySelector('input[name="payment_method"][value="upi_qr"]')
-  const podRadio = form.querySelector('input[name="payment_method"][value="pay_on_delivery"]')
   const razorpayOptionDesc = form.querySelector('#razorpayOptionDesc')
   const upiQrOptionDesc = form.querySelector('#upiQrOptionDesc')
   const payableSummaryEl = form.querySelector('#checkoutPayableSummary')
 
   let checkoutBlockedByStock = false
+  let pendingPriceChanges = []
+  let priceChangesConfirmed = false
+  let submitInFlight = false
+  let deliveryQuoteState = null
+  let quoteRequestSeq = 0
+  let lastQuotedKey = ''
+  let configHydrated = Boolean(
+    initialConfig &&
+      (initialConfig.delivery_charge !== undefined ||
+        initialConfig.delivery_charge_configured !== undefined ||
+        initialConfig.delivery_zones_configured !== undefined ||
+        initialConfig.online_only_payments !== undefined)
+  )
+
+  function getDefaultSubmitLabel(paymentMethod = getSelectedPaymentMethod()) {
+    return paymentMethod === 'razorpay'
+      ? 'Place Order & Pay Online'
+      : 'Place Order & View UPI QR'
+  }
+
+  function formatPriceChangeLine(change) {
+    if (change?.message) return change.message
+    const label = change.variantLabel ? ` (${change.variantLabel})` : ''
+    const skuText = !change.variantLabel && change.sku ? ` (${change.sku})` : ''
+    return `${change.productName}${label}${skuText}: ${formatPrice(change.previousPrice)} → ${formatPrice(change.currentPrice)}`
+  }
+
+  function showPriceConfirmation(changes = []) {
+    if (!Array.isArray(changes) || changes.length === 0) return
+    pendingPriceChanges = changes
+    priceChangesConfirmed = false
+    if (confirmPriceCheckbox) {
+      confirmPriceCheckbox.checked = false
+    }
+
+    const lines = changes.map(formatPriceChangeLine)
+    if (priceChangeListEl) {
+      priceChangeListEl.replaceChildren()
+      lines.forEach((text) => {
+        const p = document.createElement('p')
+        p.textContent = text
+        priceChangeListEl.append(p)
+      })
+    }
+    if (priceConfirmBox) {
+      priceConfirmBox.hidden = false
+    }
+
+    priceAlertBox.replaceChildren()
+    const lead = document.createElement('strong')
+    lead.textContent = 'Live Price Update'
+    priceAlertBox.append(lead)
+    lines.forEach((text) => {
+      const p = document.createElement('p')
+      p.textContent = text
+      priceAlertBox.append(p)
+    })
+    priceAlertBox.hidden = false
+  }
+
+  if (confirmPriceCheckbox) {
+    confirmPriceCheckbox.addEventListener('change', () => {
+      priceChangesConfirmed = Boolean(confirmPriceCheckbox.checked)
+      if (priceChangesConfirmed && !errorBanner.hidden) {
+        errorBanner.hidden = true
+        errorBanner.textContent = ''
+      }
+    })
+  }
 
   function getSelectedFulfilment() {
     const checked = form.querySelector('input[name="fulfilment_method"]:checked')
@@ -556,7 +780,106 @@ export function renderCheckoutPage(root, initialConfig = null) {
 
   function getSelectedPaymentMethod() {
     const checked = form.querySelector('input[name="payment_method"]:checked')
-    return checked ? checked.value : 'pay_on_delivery'
+    if (checked && !checked.disabled) return checked.value
+    if (razorpayRadio && !razorpayRadio.disabled) return 'razorpay'
+    if (upiQrRadio && !upiQrRadio.disabled) return 'upi_qr'
+    return ''
+  }
+
+  function renderPinQuoteStatus(quote, customText = '') {
+    if (!pinQuoteStatus) return
+    if (customText) {
+      pinQuoteStatus.className = 'checkout-pin-quote-status'
+      pinQuoteStatus.textContent = customText
+      pinQuoteStatus.hidden = false
+      return
+    }
+    if (!quote) {
+      pinQuoteStatus.className = 'checkout-pin-quote-status'
+      pinQuoteStatus.textContent = ''
+      pinQuoteStatus.hidden = true
+      return
+    }
+
+    if (quote.serviceable) {
+      const feeText =
+        Number.parseFloat(quote.delivery_charge || '0') === 0 && quote.free_delivery_applied
+          ? 'Free Delivery'
+          : `Delivery ${formatPrice(quote.delivery_charge)}`
+      const etaPart = quote.estimated_delivery_text
+        ? ` · ${quote.estimated_delivery_text}`
+        : ''
+      pinQuoteStatus.className = 'checkout-pin-quote-status is-serviceable'
+      pinQuoteStatus.textContent = `Serviceable: ${quote.zone_name || 'Delivery Zone'} · ${feeText}${etaPart}`
+      pinQuoteStatus.hidden = false
+    } else {
+      pinQuoteStatus.className = 'checkout-pin-quote-status is-unserviceable'
+      pinQuoteStatus.textContent =
+        quote.message || 'Home delivery is not currently available for this PIN code.'
+      pinQuoteStatus.hidden = false
+    }
+  }
+
+  async function refreshDeliveryQuote({ force = false } = {}) {
+    const method = getSelectedFulfilment()
+    if (method !== 'home_delivery') {
+      deliveryQuoteState = null
+      lastQuotedKey = ''
+      renderPinQuoteStatus(null)
+      syncFulfilmentAndSummary()
+      return null
+    }
+
+    const rawPin = pinInput ? pinInput.value.trim() : ''
+    const pinCheck = validateIndianPinCode(rawPin)
+    if (!pinCheck.valid) {
+      deliveryQuoteState = null
+      lastQuotedKey = ''
+      renderPinQuoteStatus(null)
+      syncFulfilmentAndSummary()
+      return null
+    }
+
+    const currentSubtotal = getCartSubtotal(getCartItems())
+    const key = `${pinCheck.value}:${currentSubtotal.toFixed(2)}`
+    if (!force && lastQuotedKey === key && deliveryQuoteState) {
+      renderPinQuoteStatus(deliveryQuoteState)
+      syncFulfilmentAndSummary()
+      return deliveryQuoteState
+    }
+
+    if (typeof fetch !== 'function') {
+      return deliveryQuoteState
+    }
+
+    const seq = ++quoteRequestSeq
+    renderPinQuoteStatus(null, `Checking delivery zone for PIN ${pinCheck.value}...`)
+    const res = await fetchDeliveryQuote(
+      pinCheck.value,
+      currentSubtotal,
+      'home_delivery'
+    )
+    if (seq !== quoteRequestSeq) {
+      return deliveryQuoteState
+    }
+
+    if (!res.ok || !res.quote) {
+      deliveryQuoteState = null
+      lastQuotedKey = ''
+      renderPinQuoteStatus(
+        null,
+        res.error || 'Could not verify PIN code delivery rate right now.'
+      )
+      syncFulfilmentAndSummary()
+      return null
+    }
+
+    deliveryQuoteState = res.quote
+    lastQuotedKey = key
+    clearSingleFieldError('pin_code')
+    renderPinQuoteStatus(res.quote)
+    syncFulfilmentAndSummary()
+    return res.quote
   }
 
   function clearFieldErrors() {
@@ -621,36 +944,44 @@ export function renderCheckoutPage(root, initialConfig = null) {
     }
 
     const latestItems = getCartItems()
-    const totals = calculateCheckoutTotals(latestItems, method, configState)
+    const totals = calculateCheckoutTotals(
+      latestItems,
+      method,
+      configState,
+      method === 'home_delivery' ? deliveryQuoteState : null
+    )
     subtotalVal.textContent = formatPrice(totals.subtotal)
     deliveryVal.textContent = totals.deliveryLabel
     totalVal.textContent = formatPrice(totals.total)
 
     if (!isDelivery) {
-      deliveryNote.textContent = 'No delivery charge applies for store pickup.'
-    } else if (!totals.deliveryConfigured) {
       deliveryNote.textContent =
-        'Delivery charge is not yet configured; final total currently reflects item subtotal.'
+        'No delivery charge applies for store pickup. Online payment is required to place your order.'
+    } else if (deliveryQuoteState && deliveryQuoteState.serviceable) {
+      const zonePart = totals.zoneName ? `Delivery zone: ${totals.zoneName}` : 'PIN delivery available'
+      const etaPart = totals.estimatedDeliveryText
+        ? ` · ${totals.estimatedDeliveryText}`
+        : ''
+      const freePart = totals.freeDeliveryApplied ? ' · Free delivery applied' : ''
+      deliveryNote.textContent = `${zonePart}${freePart}${etaPart}.`
+    } else if (deliveryQuoteState && deliveryQuoteState.serviceable === false) {
+      deliveryNote.textContent =
+        deliveryQuoteState.message || 'This PIN code is outside configured delivery zones.'
+    } else if (configHydrated && !configState.delivery_zones_configured) {
+      deliveryNote.textContent =
+        'Home delivery zones are not configured yet. Please check Store Pickup or contact us.'
     } else {
-      deliveryNote.textContent = 'Includes configured delivery charge.'
-    }
-
-    if (upiQrRadio) {
-      upiQrRadio.disabled = !configState.upi_qr_enabled
-      if (!configState.upi_qr_enabled && upiQrRadio.checked && podRadio) {
-        podRadio.checked = true
-      }
-      if (upiQrOptionDesc) {
-        upiQrOptionDesc.textContent = configState.upi_qr_enabled
-          ? 'Scan merchant PhonePe QR & submit UTR (Admin verifies before dispatch)'
-          : 'Currently unavailable (Merchant QR not active)'
-      }
+      deliveryNote.textContent =
+        'Enter your 6-digit PIN code above to calculate zone delivery charges.'
     }
 
     if (razorpayRadio) {
       razorpayRadio.disabled = !configState.online_payment_enabled
-      if (!configState.online_payment_enabled && razorpayRadio.checked && podRadio) {
-        podRadio.checked = true
+      if (!configState.online_payment_enabled && razorpayRadio.checked) {
+        razorpayRadio.checked = false
+        if (upiQrRadio && configState.upi_qr_enabled) {
+          upiQrRadio.checked = true
+        }
       }
       if (razorpayOptionDesc) {
         if (!configState.online_payment_enabled) {
@@ -664,11 +995,38 @@ export function renderCheckoutPage(root, initialConfig = null) {
       }
     }
 
+    if (upiQrRadio) {
+      upiQrRadio.disabled = !configState.upi_qr_enabled
+      if (!configState.upi_qr_enabled && upiQrRadio.checked) {
+        upiQrRadio.checked = false
+        if (razorpayRadio && configState.online_payment_enabled) {
+          razorpayRadio.checked = true
+        }
+      }
+      if (upiQrOptionDesc) {
+        upiQrOptionDesc.textContent = configState.upi_qr_enabled
+          ? 'Scan merchant PhonePe QR & submit UTR (Admin verifies before dispatch)'
+          : 'Currently unavailable (Merchant QR not active)'
+      }
+    }
+
+    const noOnlineMethods =
+      configHydrated &&
+      !configState.online_payment_enabled &&
+      !configState.upi_qr_enabled
+
+    if (paymentUnavailableBanner) {
+      paymentUnavailableBanner.hidden = !noOnlineMethods
+      paymentUnavailableBanner.textContent = noOnlineMethods
+        ? 'Online payment methods (Razorpay and PhonePe / UPI QR) are currently unavailable. Please contact ISRA MOBILES before ordering.'
+        : ''
+    }
+
     const paymentMethod = getSelectedPaymentMethod()
     form.querySelectorAll('[data-payment-card]').forEach((card) => {
       card.classList.toggle(
         'active',
-        card.dataset.paymentCard === paymentMethod
+        Boolean(paymentMethod) && card.dataset.paymentCard === paymentMethod
       )
       card.classList.toggle(
         'is-disabled',
@@ -683,17 +1041,25 @@ export function renderCheckoutPage(root, initialConfig = null) {
           ? `Payable online via Razorpay: ${formatPrice(totals.total)}. Payment is verified on the server before marking Paid.`
           : paymentMethod === 'upi_qr'
             ? `Payable via PhonePe / UPI QR: ${formatPrice(totals.total)}. Your order stays Pending Verification until confirmed against our merchant statement.`
-            : `Payable amount: ${formatPrice(totals.total)} (Payment Status: Pending on order creation).`
+            : 'Choose an available online payment method above.'
     }
 
-    if (!checkoutBlockedByStock) {
-      submitButton.disabled = false
-      submitButton.textContent =
-        paymentMethod === 'razorpay'
-          ? 'Place Order & Pay Online'
-          : paymentMethod === 'upi_qr'
-            ? 'Place Order & View UPI QR'
-            : 'Place Order'
+    const unserviceablePinBlock =
+      isDelivery &&
+      deliveryQuoteState &&
+      deliveryQuoteState.serviceable === false
+
+    if (checkoutBlockedByStock) {
+      submitButton.disabled = true
+      submitButton.textContent = 'Stock Issue — Review Bag'
+    } else if (noOnlineMethods) {
+      submitButton.disabled = true
+      submitButton.textContent = 'Payment Unavailable'
+    } else {
+      submitButton.disabled = Boolean(unserviceablePinBlock)
+      submitButton.textContent = paymentMethod
+        ? getDefaultSubmitLabel(paymentMethod)
+        : 'Place Order'
     }
   }
 
@@ -707,16 +1073,38 @@ export function renderCheckoutPage(root, initialConfig = null) {
   form.querySelectorAll('input[name="fulfilment_method"], input[name="payment_method"]').forEach((radio) => {
     radio.addEventListener('change', () => {
       clearFieldErrors()
-      syncFulfilmentAndSummary()
+      if (radio.name === 'fulfilment_method') {
+        refreshDeliveryQuote()
+      } else {
+        syncFulfilmentAndSummary()
+      }
     })
   })
 
+  if (pinInput) {
+    const handlePinChange = () => {
+      clearSingleFieldError('pin_code')
+      const cleaned = pinInput.value.trim()
+      if (validateIndianPinCode(cleaned).valid) {
+        refreshDeliveryQuote()
+      } else {
+        deliveryQuoteState = null
+        lastQuotedKey = ''
+        renderPinQuoteStatus(null)
+        syncFulfilmentAndSummary()
+      }
+    }
+    pinInput.addEventListener('input', handlePinChange)
+    pinInput.addEventListener('change', handlePinChange)
+  }
+
   form.addEventListener('submit', async (event) => {
     event.preventDefault()
+    if (submitInFlight) return
     clearFieldErrors()
 
-    const latestItems = getCartItems()
-    if (latestItems.length === 0) {
+    const currentBag = getCartItems()
+    if (currentBag.length === 0) {
       renderCheckoutPage(root, configState)
       return
     }
@@ -726,12 +1114,22 @@ export function renderCheckoutPage(root, initialConfig = null) {
       if (!field.name) return
       if (field.type === 'radio') {
         if (field.checked) rawValues[field.name] = field.value
-      } else {
+      } else if (field.type !== 'checkbox') {
         rawValues[field.name] = field.value
       }
     })
 
-    const validation = validateCheckoutForm(rawValues)
+    if (
+      rawValues.fulfilment_method !== 'store_pickup' &&
+      validateIndianPinCode(rawValues.pin_code).valid
+    ) {
+      await refreshDeliveryQuote()
+    }
+
+    const validation = validateCheckoutForm(rawValues, {
+      deliveryQuote:
+        rawValues.fulfilment_method === 'store_pickup' ? null : deliveryQuoteState,
+    })
     if (!validation.valid) {
       applyFieldErrors(validation.errors)
       errorBanner.hidden = false
@@ -739,14 +1137,84 @@ export function renderCheckoutPage(root, initialConfig = null) {
       return
     }
 
-    const payload = buildOrderPayload(validation.sanitized, latestItems)
+    if (pendingPriceChanges.length > 0 && !priceChangesConfirmed) {
+      errorBanner.hidden = false
+      errorBanner.textContent =
+        'Catalogue prices or delivery charges updated. Please review the updated summary and tick confirmation before placing your order.'
+      confirmPriceCheckbox?.focus()
+      return
+    }
 
+    submitInFlight = true
     submitButton.disabled = true
-    submitButton.textContent = 'Placing order...'
+    submitButton.textContent = 'Verifying prices & stock...'
+
+    const restoreSubmitButton = (paymentMethod) => {
+      submitInFlight = false
+      if (checkoutBlockedByStock) {
+        submitButton.disabled = true
+        submitButton.textContent = 'Stock Issue — Review Bag'
+      } else {
+        submitButton.disabled = false
+        submitButton.textContent = getDefaultSubmitLabel(paymentMethod)
+      }
+    }
 
     try {
+      const preSubmitRefresh = await refreshLiveStock({ isPreSubmit: true })
+      if (preSubmitRefresh?.blocked) {
+        errorBanner.hidden = false
+        errorBanner.textContent =
+          'One or more items in your bag are currently unavailable or out of stock. Review your bag before ordering.'
+        restoreSubmitButton(validation.sanitized.payment_method)
+        return
+      }
+      if (preSubmitRefresh?.priceChanged) {
+        errorBanner.hidden = false
+        errorBanner.textContent =
+          'Prices updated from our live catalogue. Review the updated total and confirm above to continue.'
+        restoreSubmitButton(validation.sanitized.payment_method)
+        confirmPriceCheckbox?.focus()
+        return
+      }
+
+      const latestItems = getCartItems()
+      if (latestItems.length === 0) {
+        submitInFlight = false
+        renderCheckoutPage(root, configState)
+        return
+      }
+
+      if (validation.sanitized.fulfilment_method === 'home_delivery') {
+        const refreshedQuote = await refreshDeliveryQuote({ force: true })
+        if (refreshedQuote && refreshedQuote.serviceable === false) {
+          applyFieldErrors({ pin_code: refreshedQuote.message })
+          errorBanner.hidden = false
+          errorBanner.textContent = refreshedQuote.message
+          restoreSubmitButton(validation.sanitized.payment_method)
+          return
+        }
+      }
+
+      const totals = calculateCheckoutTotals(
+        latestItems,
+        validation.sanitized.fulfilment_method,
+        configState,
+        validation.sanitized.fulfilment_method === 'home_delivery'
+          ? deliveryQuoteState
+          : null
+      )
+      const payload = buildOrderPayload(validation.sanitized, latestItems, {
+        includeExpectedPrices: true,
+        expectedTotal: totals.total,
+      })
+      const idempotencyKey = getOrCreateCheckoutIdempotencyKey(payload)
+
+      submitButton.textContent = 'Placing order...'
+
       const headers = {
         'Content-Type': 'application/json',
+        'Idempotency-Key': idempotencyKey,
       }
       const csrfToken = await getCsrfToken()
       if (csrfToken) {
@@ -763,6 +1231,66 @@ export function renderCheckoutPage(root, initialConfig = null) {
       const data = await response.json().catch(() => ({}))
 
       if (!response.ok) {
+        if (response.status === 401 || response.status === 403) {
+          resetAuthCache()
+          const sessionMsg =
+            response.status === 401
+              ? 'Your sign-in session has expired. Your shopping bag is preserved — please sign in again to place your order.'
+              : extractApiError(
+                  data,
+                  'Your account cannot complete checkout right now. Please sign in with an active customer account.'
+                )
+          errorBanner.replaceChildren()
+          errorBanner.append(
+            document.createTextNode(`${sessionMsg} `),
+            Object.assign(document.createElement('a'), {
+              href: buildLoginRedirectUrl('/checkout/'),
+              className: 'text-link',
+              textContent: 'Sign in again ↗',
+            })
+          )
+          errorBanner.hidden = false
+          restoreSubmitButton(validation.sanitized.payment_method)
+          initAuthNavbar(document)
+          return
+        }
+
+        if (response.status === 409 && data?.code === 'price_changed') {
+          await applyServerPriceChangeResponse(data)
+          errorBanner.hidden = false
+          errorBanner.textContent =
+            extractApiError(
+              data,
+              'Prices changed while submitting your order. Review the updated summary and confirm before continuing.'
+            )
+          restoreSubmitButton(validation.sanitized.payment_method)
+          confirmPriceCheckbox?.focus()
+          return
+        }
+
+        if (response.status === 409 && data?.code === 'idempotency_conflict') {
+          clearCheckoutIdempotencyKey()
+          errorBanner.hidden = false
+          errorBanner.textContent =
+            extractApiError(
+              data,
+              'Your order details changed from a previous submission attempt. Please click Place Order again to submit the updated details.'
+            )
+          restoreSubmitButton(validation.sanitized.payment_method)
+          return
+        }
+
+        if (response.status === 429) {
+          errorBanner.hidden = false
+          errorBanner.textContent =
+            extractApiError(
+              data,
+              'Too many order attempts right now. Please wait a moment and try again without losing your bag.'
+            )
+          restoreSubmitButton(validation.sanitized.payment_method)
+          return
+        }
+
         const knownFields = new Set([
           'customer_name',
           'customer_mobile',
@@ -773,6 +1301,7 @@ export function renderCheckoutPage(root, initialConfig = null) {
           'city',
           'state',
           'pin_code',
+          'payment_method',
           'pickup_date',
           'pickup_time',
           'pickup_note',
@@ -804,19 +1333,15 @@ export function renderCheckoutPage(root, initialConfig = null) {
           refreshLiveStock()
         }
 
-        submitButton.disabled = false
-        submitButton.textContent =
-          validation.sanitized.payment_method === 'razorpay'
-            ? 'Place Order & Pay Online'
-            : validation.sanitized.payment_method === 'upi_qr'
-              ? 'Place Order & View UPI QR'
-              : 'Place Order'
+        restoreSubmitButton(validation.sanitized.payment_method)
         return
       }
 
-      // Clear cart ONLY after backend confirms successful order creation (and stock reservation)
+      // Clear cart and idempotency key ONLY after backend confirms order creation (201 Created or 200 idempotent replay)
+      clearCheckoutIdempotencyKey()
       saveConfirmedOrder(data)
       clearCart()
+      submitInFlight = false
 
       if (data.payment_method === 'razorpay') {
         root.dataset.onlinePaymentActive = 'true'
@@ -830,18 +1355,135 @@ export function renderCheckoutPage(root, initialConfig = null) {
       console.error('Checkout submission failed:', error)
       errorBanner.hidden = false
       errorBanner.textContent =
-        'Unable to connect to the server to place your order. Your bag has been preserved — please try again.'
-      submitButton.disabled = false
-      submitButton.textContent =
-        validation.sanitized.payment_method === 'razorpay'
-          ? 'Place Order & Pay Online'
-          : validation.sanitized.payment_method === 'upi_qr'
-            ? 'Place Order & View UPI QR'
-            : 'Place Order'
+        'Unable to connect to the server to place your order. Your bag and submission safety key are preserved — please retry.'
+      restoreSubmitButton(validation.sanitized.payment_method)
     }
   })
 
-  function applyStockReconciliation(result) {
+  function applyConfigUpdate(newConfig, { trackDeliveryChange = false } = {}) {
+    if (!newConfig || typeof newConfig !== 'object') return null
+
+    const previousConfigured = Boolean(configState.delivery_charge_configured)
+    const previousCharge = configState.delivery_charge ?? null
+
+    configState.store_pickup_location =
+      newConfig.store_pickup_location || null
+    configState.store_pickup_map_url =
+      newConfig.store_pickup_map_url || DEFAULT_STORE_PICKUP_MAP_URL
+    configState.delivery_charge = newConfig.delivery_charge ?? null
+    configState.delivery_charge_configured = Boolean(
+      newConfig.delivery_charge_configured
+    )
+    configState.delivery_zones_configured = Boolean(
+      newConfig.delivery_zones_configured
+    )
+    configState.online_payment_enabled = Boolean(
+      newConfig.online_payment_enabled
+    )
+    configState.online_payment_mode =
+      newConfig.online_payment_mode || 'test'
+    configState.payment_currency = newConfig.payment_currency || 'INR'
+    configState.upi_qr_enabled = Boolean(newConfig.upi_qr_enabled)
+    configState.upi_qr_merchant_name = newConfig.upi_qr_merchant_name || ''
+    configState.upi_qr_vpa = newConfig.upi_qr_vpa || ''
+    configState.upi_qr_image_url = newConfig.upi_qr_image_url || ''
+    configState.upi_qr_instructions = newConfig.upi_qr_instructions || ''
+
+    let deliveryChangeNotice = null
+    if (
+      trackDeliveryChange &&
+      configHydrated &&
+      getSelectedFulfilment() === 'home_delivery' &&
+      (previousConfigured !== configState.delivery_charge_configured ||
+        String(previousCharge ?? '') !== String(configState.delivery_charge ?? ''))
+    ) {
+      const oldLabel =
+        previousConfigured && previousCharge !== null
+          ? formatPrice(previousCharge)
+          : 'Not configured'
+      const newLabel =
+        configState.delivery_charge_configured && configState.delivery_charge !== null
+          ? formatPrice(configState.delivery_charge)
+          : 'Not configured'
+      deliveryChangeNotice = {
+        message: `Delivery charge updated: ${oldLabel} → ${newLabel}`,
+      }
+    }
+    configHydrated = true
+    return deliveryChangeNotice
+  }
+
+  async function applyServerPriceChangeResponse(serverData) {
+    const serverChanges = Array.isArray(serverData?.price_changes)
+      ? serverData.price_changes
+      : []
+
+    if (serverData && 'current_delivery_charge' in serverData) {
+      const nextCharge = serverData.current_delivery_charge
+      if (deliveryQuoteState && typeof deliveryQuoteState === 'object') {
+        deliveryQuoteState = {
+          ...deliveryQuoteState,
+          delivery_charge: nextCharge,
+          zone_name:
+            serverData.delivery_zone_name || deliveryQuoteState.zone_name || '',
+          serviceable: true,
+        }
+      } else if (nextCharge !== null && nextCharge !== undefined) {
+        deliveryQuoteState = {
+          serviceable: true,
+          delivery_charge: nextCharge,
+          zone_name: serverData.delivery_zone_name || '',
+          free_delivery_applied: Number.parseFloat(nextCharge) === 0,
+        }
+      }
+      renderPinQuoteStatus(deliveryQuoteState)
+    }
+
+    const changeByVariantId = new Map()
+    serverChanges.forEach((change) => {
+      if (change && change.variant_id !== undefined) {
+        changeByVariantId.set(String(change.variant_id), change)
+      }
+    })
+
+    const currentItems = getCartItems()
+    if (changeByVariantId.size > 0) {
+      const updatedItems = currentItems.map((item) => {
+        const match = changeByVariantId.get(String(item.variantId))
+        if (!match) return item
+        const parsedCurrent = Number.parseFloat(match.current_unit_price)
+        if (!Number.isFinite(parsedCurrent) || parsedCurrent < 0) return item
+        return { ...item, unitPrice: parsedCurrent }
+      })
+      saveCartItems(updatedItems)
+      renderSummaryItems(updatedItems)
+    } else {
+      renderSummaryItems(currentItems)
+    }
+
+    syncFulfilmentAndSummary()
+
+    const normalizedChanges = serverChanges.map((change) => ({
+      productName: change.product_name || 'Item',
+      sku: change.variant_sku || '',
+      previousPrice: Number.parseFloat(change.expected_unit_price),
+      currentPrice: Number.parseFloat(change.current_unit_price),
+    }))
+    if (
+      normalizedChanges.length === 0 &&
+      serverData?.expected_total &&
+      serverData?.current_total
+    ) {
+      normalizedChanges.push({
+        message: `Order total updated: ${formatPrice(serverData.expected_total)} → ${formatPrice(serverData.current_total)}`,
+      })
+    }
+    if (normalizedChanges.length > 0) {
+      showPriceConfirmation(normalizedChanges)
+    }
+  }
+
+  function applyStockReconciliation(result, extraPriceChanges = []) {
     if (!result) return
     renderSummaryItems(result.items)
     syncFulfilmentAndSummary()
@@ -864,6 +1506,14 @@ export function renderCheckoutPage(root, initialConfig = null) {
       stockAlertBox.replaceChildren()
     }
 
+    const combinedPriceChanges = [
+      ...(Array.isArray(result.priceChanges) ? result.priceChanges : []),
+      ...(Array.isArray(extraPriceChanges) ? extraPriceChanges : []),
+    ]
+    if (combinedPriceChanges.length > 0) {
+      showPriceConfirmation(combinedPriceChanges)
+    }
+
     checkoutBlockedByStock = Boolean(result.blockedCheckout)
     if (result.blockedCheckout) {
       submitButton.disabled = true
@@ -874,78 +1524,100 @@ export function renderCheckoutPage(root, initialConfig = null) {
     }
   }
 
-  async function refreshLiveStock() {
-    if (typeof fetch !== 'function') return
+  async function refreshLiveStock({ isPreSubmit = false } = {}) {
+    if (typeof fetch !== 'function') {
+      return { ok: false, blocked: checkoutBlockedByStock, priceChanged: false }
+    }
     try {
-      const response = await fetch(`${API_ORIGIN}/api/products/`, {
-        credentials: 'include',
-      })
-      if (!response.ok) return
-      const products = await response.json()
+      const requests = [
+        fetch(`${API_ORIGIN}/api/products/`, { credentials: 'include' }),
+      ]
+      if (isPreSubmit) {
+        requests.push(
+          fetch(`${ORDERS_API_BASE}/config/`, { credentials: 'include' })
+        )
+      }
+
+      const [productsRes, configRes] = await Promise.all(requests)
+      const extraPriceChanges = []
+
+      if (isPreSubmit && configRes && configRes.ok) {
+        const freshConfig = await configRes.json().catch(() => null)
+        const deliveryChange = applyConfigUpdate(freshConfig, {
+          trackDeliveryChange: true,
+        })
+        if (deliveryChange) {
+          extraPriceChanges.push(deliveryChange)
+        }
+      }
+
+      if (!productsRes || !productsRes.ok) {
+        if (extraPriceChanges.length > 0) {
+          showPriceConfirmation(extraPriceChanges)
+          syncFulfilmentAndSummary()
+          return { ok: true, blocked: checkoutBlockedByStock, priceChanged: true }
+        }
+        return { ok: false, blocked: checkoutBlockedByStock, priceChanged: false }
+      }
+
+      const products = await productsRes.json()
       const reconciled = reconcileCartWithProducts(products, getCartItems(), {
         persist: true,
       })
-      applyStockReconciliation(reconciled)
+      applyStockReconciliation(reconciled, extraPriceChanges)
+
+      const hasChanges =
+        Boolean(reconciled.hasPriceChanges) || extraPriceChanges.length > 0
+      return {
+        ok: true,
+        blocked: Boolean(reconciled.blockedCheckout),
+        priceChanged: hasChanges,
+      }
     } catch {
       // Backend checkout validation remains authoritative even if live preview fetch fails.
+      return { ok: false, blocked: checkoutBlockedByStock, priceChanged: false }
     }
   }
 
+  function applyCustomerDetails(customer) {
+    const banner = form.querySelector('#checkoutAuthBanner')
+    const mobileInput = form.querySelector('#customer_mobile')
+    const emailInput = form.querySelector('#customer_email')
+    if (!banner) return
+
+    if (isCustomerAuthenticated(customer)) {
+      const nameInput = form.querySelector('#customer_name')
+      const identityText = customer.email
+        ? customer.email
+        : `+91 ${customer.mobile_number}`
+      banner.replaceChildren()
+      banner.append(
+        `Signed in as ${identityText}. This order will be saved to My Orders.`
+      )
+      banner.classList.add('is-authenticated')
+
+      if (nameInput && !nameInput.value.trim() && customer.name) {
+        nameInput.value = customer.name
+      }
+      if (mobileInput && !mobileInput.value.trim() && customer.mobile_number) {
+        mobileInput.value = customer.mobile_number
+      }
+      if (emailInput && !emailInput.value.trim() && customer.email) {
+        emailInput.value = customer.email
+      }
+    }
+  }
+
+  applyCustomerDetails(initialCustomer)
   syncFulfilmentAndSummary()
   refreshLiveStock()
 
   return {
     refreshStock: refreshLiveStock,
     applyStockReconciliation,
-    updateCustomer(customer) {
-      const banner = form.querySelector('#checkoutAuthBanner')
-      const mobileInput = form.querySelector('#customer_mobile')
-      const emailInput = form.querySelector('#customer_email')
-      if (!banner) return
-
-      if (customer && (customer.email || customer.mobile_number)) {
-        const nameInput = form.querySelector('#customer_name')
-        const identityText = customer.email
-          ? customer.email
-          : `+91 ${customer.mobile_number}`
-        banner.replaceChildren()
-        banner.append(
-          `Signed in as ${identityText}. This order will be linked to your account.`
-        )
-        banner.classList.add('is-authenticated')
-
-        if (nameInput && !nameInput.value.trim() && customer.name) {
-          nameInput.value = customer.name
-        }
-        if (mobileInput && !mobileInput.value.trim() && customer.mobile_number) {
-          mobileInput.value = customer.mobile_number
-        }
-        if (emailInput && !emailInput.value.trim() && customer.email) {
-          emailInput.value = customer.email
-        }
-      }
-    },
+    updateCustomer: applyCustomerDetails,
     updateConfig(newConfig) {
-      if (!newConfig || typeof newConfig !== 'object') return
-      configState.store_pickup_location =
-        newConfig.store_pickup_location || null
-      configState.store_pickup_map_url =
-        newConfig.store_pickup_map_url || DEFAULT_STORE_PICKUP_MAP_URL
-      configState.delivery_charge = newConfig.delivery_charge ?? null
-      configState.delivery_charge_configured = Boolean(
-        newConfig.delivery_charge_configured
-      )
-      configState.online_payment_enabled = Boolean(
-        newConfig.online_payment_enabled
-      )
-      configState.online_payment_mode =
-        newConfig.online_payment_mode || 'test'
-      configState.payment_currency = newConfig.payment_currency || 'INR'
-      configState.upi_qr_enabled = Boolean(newConfig.upi_qr_enabled)
-      configState.upi_qr_merchant_name = newConfig.upi_qr_merchant_name || ''
-      configState.upi_qr_vpa = newConfig.upi_qr_vpa || ''
-      configState.upi_qr_image_url = newConfig.upi_qr_image_url || ''
-      configState.upi_qr_instructions = newConfig.upi_qr_instructions || ''
+      applyConfigUpdate(newConfig, { trackDeliveryChange: false })
       syncFulfilmentAndSummary()
     },
   }
@@ -1020,16 +1692,16 @@ if (typeof document !== 'undefined') {
 
         <div class="cart-page-header">
           <div>
-            <span class="eyebrow">GUEST & CUSTOMER CHECKOUT</span>
+            <span class="eyebrow">CUSTOMER CHECKOUT</span>
             <h1>Checkout</h1>
           </div>
-          <span class="cart-item-count-text" style="display: inline-flex; align-items: center; gap: 6px;">
+          <span class="cart-item-count-text" id="checkoutAuthHeaderBadge" style="display: inline-flex; align-items: center; gap: 6px;">
             ${renderIconSvg('shieldCheck', { size: 15 })}
-            No account required
+            <span>Checking session…</span>
           </span>
         </div>
 
-        <ol class="checkout-steps-bar" aria-label="Checkout sections">
+        <ol class="checkout-steps-bar" id="checkoutStepsBar" aria-label="Checkout sections" hidden>
           <li class="checkout-step-item is-active">
             <button type="button" class="checkout-step-trigger" data-step-target="checkoutContactSection" data-step-num="01" aria-current="step">
               <span class="checkout-step-num">01</span>
@@ -1050,7 +1722,11 @@ if (typeof document !== 'undefined') {
           </li>
         </ol>
 
-        <div id="checkoutContent"></div>
+        <div id="checkoutContent">
+          <div class="orders-state-box">
+            <p class="auth-loading">Checking customer session…</p>
+          </div>
+        </div>
       </main>
 
       ${renderSiteFooter()}
@@ -1059,34 +1735,72 @@ if (typeof document !== 'undefined') {
     setupNavbarMenu(document)
 
     const checkoutContent = document.querySelector('#checkoutContent')
-    let controller = renderCheckoutPage(checkoutContent)
-    setupCheckoutStepsBar(document)
-
-    initCartSync(() => {
-      if (
-        getCartItems().length === 0 &&
-        checkoutContent.dataset.onlinePaymentActive !== 'true'
-      ) {
-        controller = renderCheckoutPage(checkoutContent)
-        setupCheckoutStepsBar(document)
-      }
-    })
+    const stepsBar = document.querySelector('#checkoutStepsBar')
+    const authHeaderBadge = document.querySelector('#checkoutAuthHeaderBadge')
+    const loginUrl = buildLoginRedirectUrl('/checkout/')
 
     initAuthNavbar(document).then((customer) => {
-      if (customer) {
-        controller.updateCustomer(customer)
+      if (!isCustomerAuthenticated(customer)) {
+        if (stepsBar) stepsBar.hidden = true
+        if (authHeaderBadge) {
+          const span = authHeaderBadge.querySelector('span')
+          if (span) span.textContent = 'Sign-in required'
+        }
+        checkoutContent.replaceChildren()
+        const authBox = document.createElement('div')
+        authBox.className = 'orders-state-box'
+        const title = document.createElement('h2')
+        title.textContent = 'Sign in to complete checkout.'
+        const copy = document.createElement('p')
+        copy.textContent =
+          'Your shopping bag stays saved. Redirecting you to Google Sign-In / Gmail OTP login…'
+        const cta = document.createElement('a')
+        cta.href = loginUrl
+        cta.className = 'button button-dark'
+        cta.textContent = 'Continue to Sign In ↗'
+        authBox.append(title, copy, cta)
+        checkoutContent.append(authBox)
+
+        if (typeof window !== 'undefined') {
+          window.location.href = loginUrl
+        }
+        return
+      }
+
+      if (authHeaderBadge) {
+        const span = authHeaderBadge.querySelector('span')
+        if (span) span.textContent = 'Signed-in checkout'
+      }
+      if (stepsBar) {
+        stepsBar.hidden = getCartItems().length === 0
+      }
+
+      let controller = renderCheckoutPage(checkoutContent, null, customer)
+      setupCheckoutStepsBar(document)
+
+      initCartSync(() => {
+        if (stepsBar && checkoutContent.dataset.onlinePaymentActive !== 'true') {
+          stepsBar.hidden = getCartItems().length === 0
+        }
+        if (
+          getCartItems().length === 0 &&
+          checkoutContent.dataset.onlinePaymentActive !== 'true'
+        ) {
+          controller = renderCheckoutPage(checkoutContent, null, customer)
+          setupCheckoutStepsBar(document)
+        }
+      })
+
+      if (getCartItems().length > 0 && typeof fetch === 'function') {
+        fetch(`${ORDERS_API_BASE}/config/`, { credentials: 'include' })
+          .then((res) => (res.ok ? res.json() : null))
+          .then((config) => {
+            if (config) {
+              controller.updateConfig(config)
+            }
+          })
+          .catch(() => {})
       }
     })
-
-    if (getCartItems().length > 0 && typeof fetch === 'function') {
-      fetch(`${ORDERS_API_BASE}/config/`, { credentials: 'include' })
-        .then((res) => (res.ok ? res.json() : null))
-        .then((config) => {
-          if (config) {
-            controller.updateConfig(config)
-          }
-        })
-        .catch(() => {})
-    }
   }
 }

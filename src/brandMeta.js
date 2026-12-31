@@ -1,6 +1,13 @@
 const PUBLIC_CANONICAL_PATHS = new Map([
   ['index.html', '/'],
   ['repairs.html', '/repairs/'],
+  ['about/index.html', '/about/'],
+  ['contact/index.html', '/contact/'],
+  ['pricing/index.html', '/pricing/'],
+  ['terms/index.html', '/terms/'],
+  ['privacy/index.html', '/privacy/'],
+  ['refund-policy/index.html', '/refund-policy/'],
+  ['shipping-policy/index.html', '/shipping-policy/'],
 ])
 
 const LOCALHOST_HOST_RE = /^(localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\])$/i
@@ -39,7 +46,14 @@ export function resolveProductionSiteOrigin(env = process.env) {
  * Resolve canonical public route path for a Vite HTML entry filename, or '' if non-canonical.
  */
 export function getCanonicalRouteForHtml(filename = '') {
-  const baseName = String(filename || '').split(/[\\/]/).pop().toLowerCase()
+  const normalized = String(filename || '').replace(/\\/g, '/').toLowerCase()
+  const nestedMatch = normalized.match(
+    /(?:^|\/)((?:about|contact|pricing|terms|privacy|refund-policy|shipping-policy)\/index\.html)$/
+  )
+  if (nestedMatch) {
+    return PUBLIC_CANONICAL_PATHS.get(nestedMatch[1]) || ''
+  }
+  const baseName = normalized.split('/').pop()
   return PUBLIC_CANONICAL_PATHS.get(baseName) || ''
 }
 

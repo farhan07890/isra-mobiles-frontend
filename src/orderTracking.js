@@ -57,6 +57,62 @@ export function getOrderStatusMeta(status, displayLabel = '') {
   }
 }
 
+export function getCustomerOrderLifecycleBanner(order) {
+  if (!order || typeof order !== 'object') {
+    return getOrderStatusMeta('pending')
+  }
+
+  if (order.payment_reconciliation_required) {
+    return {
+      status: String(order.order_status || 'cancelled').toLowerCase(),
+      label: 'Payment Under Review',
+      message:
+        'A late payment confirmation was received after this order expired or was cancelled. Our team is reviewing this transaction and will coordinate refund or next steps.',
+      tone: 'warning',
+    }
+  }
+
+  if (order.payment_reconciliation_status === 'resolved') {
+    return {
+      status: String(order.order_status || 'cancelled').toLowerCase(),
+      label: order.is_expired ? 'Expired · Recovery Resolved' : 'Cancelled · Recovery Resolved',
+      message:
+        'The late payment recorded against this cancelled order has been reviewed and resolved by ISRA MOBILES.',
+      tone: 'neutral',
+    }
+  }
+
+  if (order.payment_outcome_unknown) {
+    return {
+      status: String(order.order_status || 'pending').toLowerCase(),
+      label: 'Payment Confirmation Pending',
+      message:
+        'Payment gateway confirmation timed out or is awaiting reconciliation. Do not pay twice — check payment status again before retrying.',
+      tone: 'warning',
+    }
+  }
+
+  const orderStatus = String(order.order_status || 'pending').trim().toLowerCase()
+  if (orderStatus === 'cancelled' && order.is_expired) {
+    return {
+      status: 'cancelled',
+      label: 'Expired & Cancelled',
+      message:
+        'Payment was not completed within the checkout window, so this order expired and reserved stock was released.',
+      tone: 'danger',
+    }
+  }
+
+  const base = getOrderStatusMeta(orderStatus, order.order_status_display)
+  if (orderStatus === 'cancelled' && order.cancellation_reason) {
+    return {
+      ...base,
+      message: `${base.message} (${order.cancellation_reason})`,
+    }
+  }
+  return base
+}
+
 export function formatOrderDateTime(isoString) {
   if (!isoString) return ''
   const date = new Date(isoString)

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import {
   buildTrackingTimeline,
   formatOrderDateTime,
+  getCustomerOrderLifecycleBanner,
   getOrderStatusMeta,
 } from './orderTracking.js'
 
@@ -87,4 +88,49 @@ test('buildTrackingTimeline builds chronological timeline with customer-visible 
   assert.equal(timeline.entries[2].isCurrent, true)
   assert.equal(timeline.entries[2].isCustomerNote, true)
   assert.equal(timeline.entries[2].message, 'Handed over for local delivery.')
+})
+
+test('getCustomerOrderLifecycleBanner handles reconciliation, expiry, and customer cancellation cleanly', () => {
+  const reviewBanner = getCustomerOrderLifecycleBanner({
+    order_status: 'cancelled',
+    is_expired: true,
+    payment_reconciliation_required: true,
+    payment_reconciliation_status: 'pending_review',
+  })
+  assert.equal(reviewBanner.label, 'Payment Under Review')
+  assert.equal(reviewBanner.tone, 'warning')
+  assert.match(reviewBanner.message, /late payment confirmation/i)
+
+  const resolvedBanner = getCustomerOrderLifecycleBanner({
+    order_status: 'cancelled',
+    is_expired: true,
+    payment_reconciliation_required: false,
+    payment_reconciliation_status: 'resolved',
+  })
+  assert.equal(resolvedBanner.label, 'Expired · Recovery Resolved')
+  assert.equal(resolvedBanner.tone, 'neutral')
+
+  const expiredBanner = getCustomerOrderLifecycleBanner({
+    order_status: 'cancelled',
+    is_expired: true,
+  })
+  assert.equal(expiredBanner.label, 'Expired & Cancelled')
+  assert.equal(expiredBanner.tone, 'danger')
+  assert.match(expiredBanner.message, /released/i)
+
+  const cancelledWithReason = getCustomerOrderLifecycleBanner({
+    order_status: 'cancelled',
+    is_expired: false,
+    cancellation_reason: 'Customer changed storage choice',
+  })
+  assert.equal(cancelledWithReason.label, 'Cancelled')
+  assert.match(cancelledWithReason.message, /Customer changed storage choice/)
+
+  const unknownPaymentBanner = getCustomerOrderLifecycleBanner({
+    order_status: 'pending',
+    payment_outcome_unknown: true,
+  })
+  assert.equal(unknownPaymentBanner.label, 'Payment Confirmation Pending')
+  assert.equal(unknownPaymentBanner.tone, 'warning')
+  assert.match(unknownPaymentBanner.message, /Do not pay twice/i)
 })
