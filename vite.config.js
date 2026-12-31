@@ -41,6 +41,10 @@ function rewriteAppRoutes(req, res, next) {
     (pathname?.startsWith('/my-repair-appointments/') && pathname.endsWith('/'))
   ) {
     req.url = '/my-repair-appointments.html'
+  } else if (pathname === '/catalogue' || pathname === '/catalogue/') {
+    req.url = '/catalogue/index.html'
+  } else if (pathname === '/categories' || pathname === '/categories/') {
+    req.url = '/categories/index.html'
   } else if (pathname === '/about' || pathname === '/about/') {
     req.url = '/about/index.html'
   } else if (pathname === '/contact' || pathname === '/contact/') {
@@ -105,6 +109,10 @@ export default defineConfig({
           new URL('./my-repair-appointments.html', import.meta.url)
         ),
         repairs: fileURLToPath(new URL('./repairs.html', import.meta.url)),
+        catalogue: fileURLToPath(new URL('./catalogue/index.html', import.meta.url)),
+        categories: fileURLToPath(
+          new URL('./categories/index.html', import.meta.url)
+        ),
         about: fileURLToPath(new URL('./about/index.html', import.meta.url)),
         contact: fileURLToPath(new URL('./contact/index.html', import.meta.url)),
         pricing: fileURLToPath(new URL('./pricing/index.html', import.meta.url)),

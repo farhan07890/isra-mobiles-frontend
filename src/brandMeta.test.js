@@ -31,6 +31,8 @@ test('resolveProductionSiteOrigin resolves Netlify/Vercel/VITE origins and rejec
 test('getCanonicalRouteForHtml maps public routes and skips private/dynamic pages', () => {
   assert.equal(getCanonicalRouteForHtml('C:\\repo\\frontend\\index.html'), '/')
   assert.equal(getCanonicalRouteForHtml('/workspace/frontend/repairs.html'), '/repairs/')
+  assert.equal(getCanonicalRouteForHtml('/workspace/frontend/catalogue/index.html'), '/catalogue/')
+  assert.equal(getCanonicalRouteForHtml('C:\\repo\\frontend\\categories\\index.html'), '/categories/')
   assert.equal(getCanonicalRouteForHtml('/workspace/frontend/about/index.html'), '/about/')
   assert.equal(getCanonicalRouteForHtml('C:\\repo\\frontend\\contact\\index.html'), '/contact/')
   assert.equal(getCanonicalRouteForHtml('/workspace/frontend/pricing/index.html'), '/pricing/')

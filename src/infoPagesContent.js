@@ -71,7 +71,7 @@ export function buildInfoPageSections(pageId, storeConfig = null) {
       return {
         meta: INFO_PAGE_META.about,
         actions: [
-          { label: 'Browse Hardware Catalogue', href: '/#catalogue', variant: 'dark' },
+          { label: 'Browse Hardware Catalogue', href: '/catalogue/', variant: 'dark' },
           { label: 'Explore Repair Services', href: '/repairs/', variant: 'light' },
         ],
         sections: [
@@ -160,6 +160,13 @@ export function buildInfoPageSections(pageId, storeConfig = null) {
           {
             label: 'Customer Support Phone',
             value: phoneValue,
+            link: details.supportPhone
+              ? {
+                  label: `Call ${details.supportPhone}`,
+                  href: `tel:${details.supportPhone.replace(/[^+\d]/g, '')}`,
+                  external: false,
+                }
+              : null,
           },
           {
             label: 'Customer Support Email',
@@ -192,7 +199,7 @@ export function buildInfoPageSections(pageId, storeConfig = null) {
       return {
         meta: INFO_PAGE_META.pricing,
         actions: [
-          { label: 'View Live Product Prices', href: '/#catalogue', variant: 'dark' },
+          { label: 'View Live Product Prices', href: '/catalogue/', variant: 'dark' },
           { label: 'View Live Repair Catalogue', href: '/repairs/', variant: 'light' },
         ],
         sections: [

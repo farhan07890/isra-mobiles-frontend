@@ -4,6 +4,7 @@ import { initAuthNavbar } from './auth.js'
 import { initCartSync } from './cart.js'
 import {
   STOREFRONT_VERTICALS,
+  buildCatalogueQueryString,
   buildCategoryFilterTabs,
   filterAndSortProducts,
   getCategoryFilterLabel,
@@ -13,10 +14,12 @@ import {
 } from './catalogueFilters.js'
 import { renderIconSvg } from './icons.js'
 import { loadSharedStoreConfig, renderSiteFooter, renderSubpageHeader, setupNavbarMenu } from './navbar.js'
+import { buildProductCardElement } from './productCard.js'
 import { getProductStockSummary } from './productVariants.js'
 import { openAccessibleModal } from './toast.js'
 
 const API_ORIGIN = resolveApiOrigin()
+const HOMEPAGE_PREVIEW_LIMIT = 8
 
 const catalogueState = {
   allProducts: [],
@@ -90,35 +93,13 @@ const REPAIR_CAPABILITIES = [
   },
 ]
 
-const OPERATIONAL_STANDARDS = [
-  {
-    index: '01',
-    title: 'Server-Verified Stock & Pricing',
-    description:
-      'Every product variant carries live available stock. Checkout recalculates totals on the server before reserving inventory.',
-  },
-  {
-    index: '02',
-    title: 'Google Sign-In & Email OTP Account',
-    description:
-      'Sign in quickly with Google Sign-In or Gmail Email OTP to place orders and follow your live order timeline in My Orders.',
-  },
-  {
-    index: '03',
-    title: 'Verified Online Payments & Store Pickup',
-    description:
-      'Orders support online payments via Razorpay Checkout or PhonePe / UPI QR verification, with Store Pickup or serviceable PIN-zone delivery.',
-  },
-]
-
 function buildShellHtml() {
   const categoryTilesHtml = STOREFRONT_VERTICALS.map(
     (vertical) => `
-      <button
-        type="button"
+      <a
+        href="/catalogue/?category=${encodeURIComponent(vertical.id)}"
         class="category-tile"
         data-vertical-id="${vertical.id}"
-        aria-pressed="false"
       >
         <div class="category-tile-top">
           <span class="category-tile-icon-wrap" aria-hidden="true">
@@ -136,7 +117,7 @@ function buildShellHtml() {
           <span class="category-tile-count" data-vertical-count="${vertical.id}">Browse category</span>
           ${renderIconSvg('arrowUpRight', { size: 14 })}
         </div>
-      </button>
+      </a>
     `
   ).join('')
 
@@ -146,14 +127,13 @@ function buildShellHtml() {
         <div class="editorial-pillar-index">${pillar.index}</div>
         <h3>${pillar.title}</h3>
         <p>${pillar.description}</p>
-        <button
-          type="button"
+        <a
+          href="/catalogue/?category=${encodeURIComponent(pillar.filterKey)}"
           class="pillar-action-btn"
-          data-pillar-filter="${pillar.filterKey}"
         >
           <span>${pillar.ctaLabel}</span>
           ${renderIconSvg('arrowUpRight', { size: 15 })}
-        </button>
+        </a>
       </article>
     `
   ).join('')
@@ -170,18 +150,8 @@ function buildShellHtml() {
     `
   ).join('')
 
-  const assuranceHtml = OPERATIONAL_STANDARDS.map(
-    (card) => `
-      <article class="assurance-card">
-        <div class="assurance-index">${card.index}</div>
-        <h3>${card.title}</h3>
-        <p>${card.description}</p>
-      </article>
-    `
-  ).join('')
-
   return `
-    ${renderSubpageHeader({ isHome: true, activeSection: 'catalogue' })}
+    ${renderSubpageHeader({ isHome: true, activeSection: 'home' })}
 
     <main id="mainContent">
       <section class="hero-atelier" aria-labelledby="heroHeading">
@@ -236,7 +206,7 @@ function buildShellHtml() {
             </p>
 
             <div class="hero-actions">
-              <a href="#catalogue" class="button button-dark">
+              <a href="/catalogue/" class="button button-dark">
                 Explore Catalogue
               </a>
               <a href="/repairs/" class="button button-light">
@@ -353,6 +323,21 @@ function buildShellHtml() {
             <p>Connecting to live ISRA MOBILES inventory.</p>
           </div>
         </div>
+
+        <div id="catalogueViewAllBar" class="catalogue-view-all-bar" hidden>
+          <div class="catalogue-view-all-copy">
+            <strong id="catalogueViewAllHeading">Explore the Full Storefront</strong>
+            <span id="catalogueViewAllSubtext">View every category, brand filter, and full paginated inventory on the dedicated catalogue page.</span>
+          </div>
+          <div class="catalogue-view-all-actions">
+            <a href="/catalogue/" id="catalogueViewAllLink" class="button button-dark">
+              View All Products
+            </a>
+            <a href="/categories/" class="button button-light">
+              All Categories
+            </a>
+          </div>
+        </div>
       </section>
 
       <section id="divisions" class="section reveal-on-scroll" aria-labelledby="divisionsHeading">
@@ -393,22 +378,6 @@ function buildShellHtml() {
           <div class="repair-bench-list">
             ${repairRowsHtml}
           </div>
-        </div>
-      </section>
-
-      <section id="trust" class="section reveal-on-scroll" aria-labelledby="trustHeading">
-        <div class="section-heading">
-          <div>
-            <p class="eyebrow">Customer Standards</p>
-            <h2 id="trustHeading">Built for <span>Transparency.</span></h2>
-          </div>
-          <p class="section-heading-copy">
-            Real inventory reservations, server-calculated order totals and verified payment handling.
-          </p>
-        </div>
-
-        <div class="assurances-grid">
-          ${assuranceHtml}
         </div>
       </section>
     </main>
@@ -589,115 +558,6 @@ function updateHeroShowcaseFromProducts(products) {
   startAutoRotate()
 }
 
-function buildProductCardElement(product) {
-  const card = document.createElement('article')
-  card.className = 'product-card'
-  card.tabIndex = 0
-  card.setAttribute('role', 'link')
-  card.setAttribute('aria-label', `${product.name || 'Product'} details`)
-
-  const navigateToProduct = () => {
-    window.location.href = `/products/${encodeURIComponent(product.slug)}/`
-  }
-
-  card.addEventListener('click', navigateToProduct)
-  card.addEventListener('keydown', (event) => {
-    if (event.key === 'Enter' || event.key === ' ') {
-      event.preventDefault()
-      navigateToProduct()
-    }
-  })
-
-  const imageWrap = document.createElement('div')
-  imageWrap.className = 'product-image'
-
-  const primaryImage = getPrimaryProductImage(product, API_ORIGIN)
-  if (primaryImage?.url) {
-    const img = document.createElement('img')
-    img.src = primaryImage.url
-    img.alt = primaryImage.alt || product.name
-    img.loading = 'lazy'
-    img.addEventListener('error', () => {
-      img.remove()
-      imageWrap.innerHTML = `
-        <div class="product-image-fallback">
-          ${renderIconSvg('smartphone', { size: 28 })}
-          <span>Image unavailable</span>
-        </div>
-      `
-    })
-    imageWrap.appendChild(img)
-  } else {
-    imageWrap.innerHTML = `
-      <div class="product-image-fallback">
-        ${renderIconSvg('smartphone', { size: 28 })}
-        <span>No product image</span>
-      </div>
-    `
-  }
-
-  const info = document.createElement('div')
-  info.className = 'product-info'
-
-  const metaRow = document.createElement('div')
-  metaRow.className = 'product-card-meta'
-
-  const categorySpan = document.createElement('span')
-  categorySpan.className = 'product-category'
-  categorySpan.textContent = [product.brand?.name, product.category?.name].filter(Boolean).join(' · ') || 'Hardware'
-
-  const stockSummary = getProductStockSummary(product)
-  const stockBadge = document.createElement('span')
-  stockBadge.className = `product-stock-badge is-${stockSummary.stockStatus}`
-  stockBadge.textContent = stockSummary.label
-
-  metaRow.appendChild(categorySpan)
-  metaRow.appendChild(stockBadge)
-
-  const titleEl = document.createElement('h3')
-  titleEl.textContent = product.name || 'Unnamed device'
-
-  const descEl = document.createElement('p')
-  descEl.className = 'product-card-desc'
-  descEl.textContent = product.description || 'View configurations, pricing and live stock details.'
-
-  const footer = document.createElement('div')
-  footer.className = 'product-card-footer'
-
-  const pricingBox = document.createElement('div')
-  pricingBox.className = 'product-card-pricing'
-
-  const pricing = getProductDisplayPricing(product)
-  const priceEl = document.createElement('span')
-  priceEl.className = 'price'
-  priceEl.textContent = pricing.formattedPrice
-  pricingBox.appendChild(priceEl)
-
-  if (pricing.showCompareAtPrice && pricing.formattedCompareAtPrice) {
-    const compareEl = document.createElement('span')
-    compareEl.className = 'compare-price-inline'
-    compareEl.textContent = pricing.formattedCompareAtPrice
-    pricingBox.appendChild(compareEl)
-  }
-
-  const ctaCue = document.createElement('span')
-  ctaCue.className = 'text-link'
-  ctaCue.innerHTML = `Inspect ${renderIconSvg('arrowUpRight', { size: 14 })}`
-
-  footer.appendChild(pricingBox)
-  footer.appendChild(ctaCue)
-
-  info.appendChild(metaRow)
-  info.appendChild(titleEl)
-  info.appendChild(descEl)
-  info.appendChild(footer)
-
-  card.appendChild(imageWrap)
-  card.appendChild(info)
-
-  return card
-}
-
 function syncCategoryControlsUI() {
   const categoryTiles = document.querySelectorAll('.category-tile[data-vertical-id]')
   categoryTiles.forEach((tile) => {
@@ -788,15 +648,52 @@ function renderCatalogueGrid() {
   })
 
   const totalCount = catalogueState.allProducts.length
+  const previewProducts = visibleProducts.slice(0, HOMEPAGE_PREVIEW_LIMIT)
+  const viewAllBar = document.getElementById('catalogueViewAllBar')
+  const viewAllLink = document.getElementById('catalogueViewAllLink')
+  const viewAllHeading = document.getElementById('catalogueViewAllHeading')
+  const viewAllSubtext = document.getElementById('catalogueViewAllSubtext')
+
   if (countEl) {
     const activeFilterLabel = getCategoryFilterLabel(
       catalogueState.categoryKey,
       buildCategoryFilterTabs(catalogueState.allProducts)
     )
-    countEl.textContent =
-      catalogueState.categoryKey === 'all' && !catalogueState.query && !catalogueState.inStockOnly
-        ? `${totalCount} ${totalCount === 1 ? 'device' : 'devices'} in store catalogue`
-        : `Showing ${visibleProducts.length} of ${totalCount} (${activeFilterLabel})`
+    if (visibleProducts.length > HOMEPAGE_PREVIEW_LIMIT) {
+      countEl.textContent = `Showing top ${previewProducts.length} of ${visibleProducts.length} (${activeFilterLabel})`
+    } else if (catalogueState.categoryKey === 'all' && !catalogueState.query && !catalogueState.inStockOnly) {
+      countEl.textContent = `${totalCount} ${totalCount === 1 ? 'device' : 'devices'} in store catalogue`
+    } else {
+      countEl.textContent = `Showing ${visibleProducts.length} of ${totalCount} (${activeFilterLabel})`
+    }
+  }
+
+  if (viewAllBar) {
+    viewAllBar.hidden = false
+    if (viewAllLink) {
+      viewAllLink.href = `/catalogue/${buildCatalogueQueryString({
+        categoryKey: catalogueState.categoryKey,
+        query: catalogueState.query,
+        sortBy: catalogueState.sortBy,
+        inStockOnly: catalogueState.inStockOnly,
+      })}`
+      viewAllLink.textContent =
+        visibleProducts.length > HOMEPAGE_PREVIEW_LIMIT
+          ? `View All ${visibleProducts.length} Products`
+          : 'Open Full Catalogue'
+    }
+    if (viewAllHeading) {
+      viewAllHeading.textContent =
+        visibleProducts.length > HOMEPAGE_PREVIEW_LIMIT
+          ? `Showing top ${HOMEPAGE_PREVIEW_LIMIT} featured items on homepage`
+          : 'Dedicated Catalogue & Category Filtering'
+    }
+    if (viewAllSubtext) {
+      viewAllSubtext.textContent =
+        totalCount > 0
+          ? `Filter all ${totalCount} items by category, brand, availability, and price across pages.`
+          : 'Browse by department, brand, and live stock status on our full catalogue page.'
+    }
   }
 
   gridEl.innerHTML = ''
@@ -844,8 +741,9 @@ function renderCatalogueGrid() {
   }
 
   const fragment = document.createDocumentFragment()
-  visibleProducts.forEach((product) => {
-    fragment.appendChild(buildProductCardElement(product))
+  previewProducts.forEach((product) => {
+    const card = buildProductCardElement(product, { apiOrigin: API_ORIGIN, doc: document })
+    if (card) fragment.appendChild(card)
   })
   gridEl.appendChild(fragment)
 }
@@ -867,18 +765,6 @@ function resetCatalogueFilters() {
 
   syncCategoryControlsUI()
   renderCatalogueGrid()
-}
-
-function selectVerticalAndScroll(verticalId) {
-  const alreadySelected = catalogueState.categoryKey === verticalId
-  catalogueState.categoryKey = alreadySelected ? 'all' : verticalId
-  syncCategoryControlsUI()
-  renderCatalogueGrid()
-
-  const catalogueSection = document.getElementById('catalogue')
-  if (catalogueSection) {
-    catalogueSection.scrollIntoView({ behavior: 'smooth', block: 'start' })
-  }
 }
 
 async function fetchCatalogueProducts() {
@@ -1028,18 +914,6 @@ function initHomepage() {
   initCartSync()
   void initAuthNavbar(document)
   setupScrollReveal()
-
-  document.querySelectorAll('.category-tile[data-vertical-id]').forEach((tile) => {
-    tile.addEventListener('click', () => {
-      selectVerticalAndScroll(tile.dataset.verticalId)
-    })
-  })
-
-  document.querySelectorAll('[data-pillar-filter]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      selectVerticalAndScroll(btn.dataset.pillarFilter)
-    })
-  })
 
   const searchInput = document.getElementById('catalogueSearchInput')
   searchInput?.addEventListener('input', (event) => {

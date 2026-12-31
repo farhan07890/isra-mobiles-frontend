@@ -1,6 +1,8 @@
 const PUBLIC_CANONICAL_PATHS = new Map([
   ['index.html', '/'],
   ['repairs.html', '/repairs/'],
+  ['catalogue/index.html', '/catalogue/'],
+  ['categories/index.html', '/categories/'],
   ['about/index.html', '/about/'],
   ['contact/index.html', '/contact/'],
   ['pricing/index.html', '/pricing/'],
@@ -48,7 +50,7 @@ export function resolveProductionSiteOrigin(env = process.env) {
 export function getCanonicalRouteForHtml(filename = '') {
   const normalized = String(filename || '').replace(/\\/g, '/').toLowerCase()
   const nestedMatch = normalized.match(
-    /(?:^|\/)((?:about|contact|pricing|terms|privacy|refund-policy|shipping-policy)\/index\.html)$/
+    /(?:^|\/)((?:catalogue|categories|about|contact|pricing|terms|privacy|refund-policy|shipping-policy)\/index\.html)$/
   )
   if (nestedMatch) {
     return PUBLIC_CANONICAL_PATHS.get(nestedMatch[1]) || ''

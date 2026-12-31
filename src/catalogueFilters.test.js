@@ -2,12 +2,18 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import {
   STOREFRONT_VERTICALS,
+  buildBrandFilterTabs,
+  buildCatalogueQueryString,
+  buildCategoriesDirectory,
   buildCategoryFilterTabs,
   filterAndSortProducts,
   getCategoryFilterLabel,
   getPrimaryProductImage,
   getProductDisplayPricing,
+  getTopHomepageProducts,
   matchesCategoryFilter,
+  paginateProducts,
+  parseCatalogueSearchParams,
   resolveMediaUrl,
 } from './catalogueFilters.js'
 
@@ -174,4 +180,57 @@ test('filterAndSortProducts supports search, stock toggle, and sorting', () => {
     priceDesc.map((p) => p.slug),
     ['iphone-17', 'thinkpad-workstation-14', 'samsung-galaxy-s22-refurbished']
   )
+
+  const brandTabs = buildBrandFilterTabs(SAMPLE_PRODUCTS)
+  assert.deepEqual(
+    brandTabs.map((b) => b.key),
+    ['all', 'apple', 'samsung', 'lenovo']
+  )
+  const appleOnly = filterAndSortProducts(SAMPLE_PRODUCTS, { brandKey: 'apple' })
+  assert.deepEqual(appleOnly.map((p) => p.slug), ['iphone-17'])
+})
+
+test('top 8 homepage preview, pagination, categories directory, and URL query sync work cleanly', () => {
+  const many = Array.from({ length: 15 }, (_, idx) => ({
+    ...SAMPLE_PRODUCTS[0],
+    id: idx + 1,
+    name: `Device ${idx + 1}`,
+    slug: `device-${idx + 1}`,
+  }))
+  const top8 = getTopHomepageProducts(many, 8)
+  assert.equal(top8.length, 8)
+
+  const page1 = paginateProducts(many, { page: 1, pageSize: 12 })
+  assert.equal(page1.items.length, 12)
+  assert.equal(page1.totalPages, 2)
+  assert.equal(page1.hasNext, true)
+  assert.equal(page1.hasPrevious, false)
+
+  const page2 = paginateProducts(many, { page: 2, pageSize: 12 })
+  assert.equal(page2.items.length, 3)
+  assert.equal(page2.hasNext, false)
+  assert.equal(page2.hasPrevious, true)
+  assert.equal(page2.startIndex, 13)
+  assert.equal(page2.endIndex, 15)
+
+  const dir = buildCategoriesDirectory(SAMPLE_PRODUCTS)
+  assert.equal(dir.verticals.length, 5)
+  assert.equal(dir.categories.length, 2)
+  assert.equal(dir.brands.length, 3)
+  assert.equal(dir.categories[0].href, '/catalogue/?category=cat%3Asmartphones')
+
+  const parsed = parseCatalogueSearchParams('?category=refurbished&brand=samsung&q=s22&sort=price-asc&in_stock=1&page=2')
+  assert.deepEqual(parsed, {
+    categoryKey: 'refurbished',
+    brandKey: 'samsung',
+    query: 's22',
+    sortBy: 'price-asc',
+    inStockOnly: true,
+    page: 2,
+  })
+  assert.equal(
+    buildCatalogueQueryString(parsed),
+    '?category=refurbished&brand=samsung&q=s22&sort=price-asc&in_stock=1&page=2'
+  )
+  assert.equal(buildCatalogueQueryString({ categoryKey: 'all', page: 1 }), '')
 })

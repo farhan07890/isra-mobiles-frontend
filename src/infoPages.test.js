@@ -84,6 +84,8 @@ test('all seven Razorpay public business and policy HTML entries and scripts exi
   const robotsPath = path.join(FRONTEND_DIR, 'public', 'robots.txt')
   assert.ok(fs.existsSync(robotsPath))
   const robots = fs.readFileSync(robotsPath, 'utf8')
+  assert.ok(robots.includes('Allow: /catalogue/'))
+  assert.ok(robots.includes('Allow: /categories/'))
   expectedSlugs.forEach((slug) => {
     assert.ok(robots.includes(`Allow: /${slug}/`))
   })
@@ -119,8 +121,11 @@ test('policy contents enforce online-only payments, manual refund verification, 
 test('businessInfo merges live /api/orders/config/ data without fabricating missing business details', () => {
   const missingDefault = getMissingBusinessFields(null)
   assert.ok(missingDefault.includes('Official business/legal name'))
-  assert.ok(missingDefault.includes('Customer support phone number'))
   assert.ok(missingDefault.includes('Customer support email'))
+  assert.ok(!missingDefault.includes('Customer support phone number'))
+
+  const resolvedDefault = resolveBusinessDetails(null)
+  assert.equal(resolvedDefault.supportPhone, '+91 9743823608')
 
   const resolvedWithBackend = resolveBusinessDetails({
     store_pickup_location: 'Main Road Electronics Plaza, Shop 4',

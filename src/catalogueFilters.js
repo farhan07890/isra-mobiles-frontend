@@ -245,16 +245,84 @@ export function getCategoryFilterLabel(filterKey, tabs = []) {
   return vertical ? vertical.title : key
 }
 
+function normalizeBrandKey(brand) {
+  if (!brand) {
+    return ''
+  }
+  const slug = typeof brand.slug === 'string' ? brand.slug.trim().toLowerCase() : ''
+  if (slug) {
+    return slug
+  }
+  const name = typeof brand.name === 'string' ? brand.name.trim().toLowerCase() : ''
+  return name.replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '')
+}
+
+export function buildBrandFilterTabs(products = [], { categoryKey = 'all' } = {}) {
+  const list = (Array.isArray(products) ? products : []).filter((p) =>
+    matchesCategoryFilter(p, categoryKey)
+  )
+  const tabs = [
+    {
+      key: 'all',
+      label: 'All Brands',
+      count: list.length,
+      logoUrl: '',
+    },
+  ]
+
+  const brandMap = new Map()
+  list.forEach((product) => {
+    const slug = normalizeBrandKey(product?.brand)
+    const name = typeof product?.brand?.name === 'string' ? product.brand.name.trim() : ''
+    if (!slug || !name) {
+      return
+    }
+    const existing = brandMap.get(slug)
+    if (existing) {
+      existing.count += 1
+    } else {
+      brandMap.set(slug, {
+        key: slug,
+        slug,
+        label: name,
+        count: 1,
+        logoUrl: String(product?.brand?.logo_url || '').trim(),
+      })
+    }
+  })
+
+  for (const entry of brandMap.values()) {
+    tabs.push(entry)
+  }
+  return tabs
+}
+
 export function filterAndSortProducts(
   products = [],
-  { categoryKey = 'all', query = '', sortBy = 'featured', inStockOnly = false } = {}
+  {
+    categoryKey = 'all',
+    brandKey = 'all',
+    query = '',
+    sortBy = 'featured',
+    inStockOnly = false,
+  } = {}
 ) {
   const list = Array.isArray(products) ? products : []
   const normalizedQuery = String(query || '').trim().toLowerCase()
+  const normalizedBrand = String(brandKey || 'all').trim().toLowerCase()
 
   const filtered = list.filter((product) => {
     if (!matchesCategoryFilter(product, categoryKey)) {
       return false
+    }
+
+    if (normalizedBrand && normalizedBrand !== 'all') {
+      const targetSlug = normalizedBrand.startsWith('brand:')
+        ? normalizedBrand.slice(6)
+        : normalizedBrand
+      if (normalizeBrandKey(product?.brand) !== targetSlug) {
+        return false
+      }
     }
 
     if (inStockOnly && !getProductStockSummary(product).inStock) {
@@ -320,4 +388,155 @@ export function filterAndSortProducts(
   })
 
   return decorated.map((entry) => entry.product)
+}
+
+export function paginateProducts(products = [], { page = 1, pageSize = 12 } = {}) {
+  const list = Array.isArray(products) ? products : []
+  const safeSize = Math.max(1, Number.parseInt(pageSize, 10) || 12)
+  const totalItems = list.length
+  const totalPages = Math.max(1, Math.ceil(totalItems / safeSize))
+  const parsedPage = Number.parseInt(page, 10)
+  const currentPage = Number.isFinite(parsedPage)
+    ? Math.min(totalPages, Math.max(1, parsedPage))
+    : 1
+
+  const startOffset = (currentPage - 1) * safeSize
+  const items = list.slice(startOffset, startOffset + safeSize)
+
+  return {
+    items,
+    page: currentPage,
+    pageSize: safeSize,
+    totalItems,
+    totalPages,
+    hasPrevious: currentPage > 1,
+    hasNext: currentPage < totalPages,
+    startIndex: totalItems === 0 ? 0 : startOffset + 1,
+    endIndex: startOffset + items.length,
+  }
+}
+
+export function getTopHomepageProducts(products = [], limit = 8) {
+  const maxItems = Math.max(1, Number.parseInt(limit, 10) || 8)
+  return filterAndSortProducts(products, { sortBy: 'featured' }).slice(0, maxItems)
+}
+
+export function buildCategoriesDirectory(products = [], apiOrigin = '') {
+  const list = Array.isArray(products) ? products : []
+
+  const verticals = STOREFRONT_VERTICALS.map((vertical) => {
+    const matching = filterAndSortProducts(list, { categoryKey: vertical.id })
+    const inStockCount = matching.filter((p) => getProductStockSummary(p).inStock).length
+    return {
+      ...vertical,
+      count: matching.length,
+      inStockCount,
+      href: `/catalogue/?category=${encodeURIComponent(vertical.id)}`,
+    }
+  })
+
+  const categoriesMap = new Map()
+  const brandsMap = new Map()
+
+  list.forEach((product) => {
+    const inStock = getProductStockSummary(product).inStock
+    const primaryImg = getPrimaryProductImage(product, apiOrigin)
+
+    const catSlug = normalizeCategoryKey(product?.category)
+    const catName = typeof product?.category?.name === 'string' ? product.category.name.trim() : ''
+    if (catSlug && catName) {
+      const existing = categoriesMap.get(catSlug)
+      if (existing) {
+        existing.count += 1
+        if (inStock) existing.inStockCount += 1
+        if (!existing.previewImage && primaryImg?.url) {
+          existing.previewImage = primaryImg.url
+        }
+      } else {
+        categoriesMap.set(catSlug, {
+          slug: catSlug,
+          filterKey: `cat:${catSlug}`,
+          name: catName,
+          description: String(product?.category?.description || '').trim(),
+          count: 1,
+          inStockCount: inStock ? 1 : 0,
+          previewImage: primaryImg?.url || '',
+          href: `/catalogue/?category=${encodeURIComponent(`cat:${catSlug}`)}`,
+        })
+      }
+    }
+
+    const brandSlug = normalizeBrandKey(product?.brand)
+    const brandName = typeof product?.brand?.name === 'string' ? product.brand.name.trim() : ''
+    if (brandSlug && brandName) {
+      const existingBrand = brandsMap.get(brandSlug)
+      if (existingBrand) {
+        existingBrand.count += 1
+        if (inStock) existingBrand.inStockCount += 1
+      } else {
+        brandsMap.set(brandSlug, {
+          slug: brandSlug,
+          name: brandName,
+          logoUrl: resolveMediaUrl(product?.brand?.logo_url || '', apiOrigin),
+          count: 1,
+          inStockCount: inStock ? 1 : 0,
+          href: `/catalogue/?brand=${encodeURIComponent(brandSlug)}`,
+        })
+      }
+    }
+  })
+
+  return {
+    verticals,
+    categories: Array.from(categoriesMap.values()),
+    brands: Array.from(brandsMap.values()).sort((a, b) => a.name.localeCompare(b.name)),
+  }
+}
+
+export function parseCatalogueSearchParams(search = '') {
+  const params = new URLSearchParams(String(search || '').replace(/^\?/, ''))
+  const validSorts = new Set(['featured', 'price-asc', 'price-desc', 'name-asc'])
+  const rawSort = (params.get('sort') || 'featured').trim()
+  const rawPage = Number.parseInt(params.get('page') || '1', 10)
+  const rawStock = (params.get('in_stock') || '').trim().toLowerCase()
+
+  return {
+    categoryKey: (params.get('category') || 'all').trim().toLowerCase() || 'all',
+    brandKey: (params.get('brand') || 'all').trim().toLowerCase() || 'all',
+    query: (params.get('q') || '').trim(),
+    sortBy: validSorts.has(rawSort) ? rawSort : 'featured',
+    inStockOnly: rawStock === '1' || rawStock === 'true',
+    page: Number.isFinite(rawPage) && rawPage > 0 ? rawPage : 1,
+  }
+}
+
+export function buildCatalogueQueryString({
+  categoryKey = 'all',
+  brandKey = 'all',
+  query = '',
+  sortBy = 'featured',
+  inStockOnly = false,
+  page = 1,
+} = {}) {
+  const params = new URLSearchParams()
+  if (categoryKey && categoryKey !== 'all') {
+    params.set('category', categoryKey)
+  }
+  if (brandKey && brandKey !== 'all') {
+    params.set('brand', brandKey)
+  }
+  if (query && String(query).trim()) {
+    params.set('q', String(query).trim())
+  }
+  if (sortBy && sortBy !== 'featured') {
+    params.set('sort', sortBy)
+  }
+  if (inStockOnly) {
+    params.set('in_stock', '1')
+  }
+  if (page && Number(page) > 1) {
+    params.set('page', String(page))
+  }
+  const str = params.toString()
+  return str ? `?${str}` : ''
 }

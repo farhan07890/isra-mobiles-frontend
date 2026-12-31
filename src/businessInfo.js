@@ -14,7 +14,7 @@ export const BUSINESS_INFO = Object.freeze({
   brandName: 'ISRA MOBILES',
   legalEntityName: String(env.VITE_BUSINESS_LEGAL_NAME || '').trim(),
   shopAddress: String(env.VITE_BUSINESS_ADDRESS || '').trim(),
-  supportPhone: String(env.VITE_SUPPORT_PHONE || '').trim(),
+  supportPhone: String(env.VITE_SUPPORT_PHONE || '+91 9743823608').trim(),
   supportEmail: String(env.VITE_SUPPORT_EMAIL || '').trim(),
   businessHours: String(env.VITE_BUSINESS_HOURS || '').trim(),
   storePickupMapUrl: String(
@@ -58,7 +58,7 @@ export function getMissingBusinessFields(storeConfig = null) {
   const missing = []
   if (!resolved.legalEntityName) missing.push('Official business/legal name')
   if (!resolved.shopAddress) missing.push('Shop street address (STORE_PICKUP_LOCATION / VITE_BUSINESS_ADDRESS)')
-  if (!resolved.supportPhone) missing.push('9743823608')
+  if (!resolved.supportPhone) missing.push('Customer support phone number')
   if (!resolved.supportEmail) missing.push('Customer support email')
   if (!resolved.businessHours) missing.push('Business hours')
   if (!resolved.storePickupMapUrl) missing.push('Google Maps location link')

@@ -40,9 +40,8 @@ export async function loadSharedStoreConfig() {
  * Render consistent Announcement Bar + Header Navigation across every page.
  */
 export function renderSubpageHeader({ isHome = false, activeSection = '' } = {}) {
-  const shopHref = isHome ? '#catalogue' : '/#catalogue'
-  const categoriesHref = isHome ? '#categories' : '/#categories'
-  const aboutHref = isHome ? '#trust' : '/#trust'
+  const studioHref = isHome ? '#repair-studio' : '/#repair-studio'
+  const isHomeCurrent = isHome || activeSection === 'home'
 
   return `
     <div class="announcement">
@@ -82,11 +81,11 @@ export function renderSubpageHeader({ isHome = false, activeSection = '' } = {})
               ${renderIconSvg('close', { size: 18 })}
             </button>
           </div>
-          <a href="/" class="${isHome && !activeSection ? 'is-current' : ''}">Home</a>
-          <a href="${shopHref}">Catalogue</a>
-          <a href="${categoriesHref}">Categories</a>
+          <a href="/" class="${isHomeCurrent ? 'is-current' : ''}"${isHomeCurrent ? ' aria-current="page"' : ''}>Home</a>
+          <a href="/catalogue/" class="${!isHome && activeSection === 'catalogue' ? 'is-current' : ''}"${!isHome && activeSection === 'catalogue' ? ' aria-current="page"' : ''}>Catalogue</a>
+          <a href="/categories/" class="${!isHome && activeSection === 'categories' ? 'is-current' : ''}"${!isHome && activeSection === 'categories' ? ' aria-current="page"' : ''}>Categories</a>
           <a href="/repairs/" class="${activeSection === 'repairs' ? 'is-current' : ''}"${activeSection === 'repairs' ? ' aria-current="page"' : ''}>Repairs</a>
-          <a href="${aboutHref}">Studio</a>
+          <a href="${studioHref}">Studio</a>
         </nav>
 
         <div class="nav-actions">
@@ -189,8 +188,8 @@ export function renderSiteFooter() {
 
         <div class="footer-col">
           <span class="footer-col-title">Storefront</span>
-          <a href="/#catalogue">All Hardware</a>
-          <a href="/#categories">Five Hardware Divisions</a>
+          <a href="/catalogue/">Hardware Catalogue</a>
+          <a href="/categories/">Categories &amp; Brands</a>
           <a href="/#divisions">Product Disciplines</a>
           <a href="/repairs/">Repair Catalogue &amp; Pricing</a>
         </div>
